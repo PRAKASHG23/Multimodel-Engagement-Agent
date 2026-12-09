@@ -19,7 +19,7 @@ pip install -r requirements.txt
 python -m attendance_agent --demo                      # synthetic session, no camera needed
 python -m attendance_agent --video classroom.mp4       # recorded class (audio read from the video)
 python -m attendance_agent --camera 0 --max-seconds 600 --show   # live webcam + microphone
-streamlit run dashboard/app.py                         # optional dashboard
+streamlit run streamlit_app.py                         # optional dashboard
 pytest -q                                              # run tests
 ```
 
@@ -30,7 +30,7 @@ local data folder (defaults to `./output`):
 
 ```bash
 export ATTENDANCE_DATA_DIR='./output'
-streamlit run dashboard/app.py
+streamlit run streamlit_app.py
 ```
 
 The dashboard includes an optional student registry and timed, camera-based attendance mode. It uses

@@ -1,10 +1,12 @@
 """Streamlit deployment entry point.
 
-This keeps the existing dashboard implementation in ``dashboard/app.py`` while
-providing a root-level file that can be selected as the Streamlit Cloud app.
+The dashboard implementation lives in ``dashboard/app.py``. This wrapper uses
+an application-specific filename so it does not shadow Streamlit's installed
+Python package during tests or imports.
+
 Run locally with::
 
-    streamlit run streamlit.py
+    streamlit run streamlit_app.py
 """
 
 from pathlib import Path
