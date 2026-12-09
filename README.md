@@ -40,9 +40,13 @@ running Streamlit. Install the listed
 `opencv-contrib-python` dependency before using face attendance. Dashboard features are not protected
 by accounts; all visitors can access student registration, named attendance records, and analytics.
 Keep the dashboard on a trusted private network and protect the machine and data folder accordingly.
-The feature cards open dedicated attendance, student registration, live attendance, engagement,
-instructor notes, and learner-summary pages. The attendance page filters records by status and
-provides a CSV download.
+The feature cards open dedicated chat, attendance, student registration, live attendance,
+engagement, instructor notes, and learner-summary pages. The attendance page filters records by
+status and provides a CSV download. The dashboard theme and color palette are configured in
+`.streamlit/config.toml`; session and attendance filters can be reset from the sidebar.
+The dashboard also includes a local chat UI preview with streamed sample replies, attachment
+previews, and browser voice recording. No language model, file analysis, or speech-to-text service
+is connected; messages, uploads, and recordings are not sent to an external service.
 
 Recorded-video audio extraction needs `ffmpeg` on your PATH; live microphone capture needs PortAudio
 (via `sounddevice`). If either is missing the agent **falls back to vision-only scoring** and says so.

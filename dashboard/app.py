@@ -3,7 +3,6 @@
 Run:  streamlit run dashboard/app.py
 Reads saved sessions from ./output (or generates a synthetic demo session).
 """
-import html
 import json
 import os
 import sqlite3
@@ -18,108 +17,30 @@ from attendance_agent.config import Config  # noqa: E402
 from attendance_agent.demo import build_demo  # noqa: E402
 from attendance_agent.pipeline import SessionPipeline  # noqa: E402
 from attendance_agent.registry import StudentRegistry, run_camera_attendance  # noqa: E402
+from dashboard.chat_ui import render_chat_page  # noqa: E402
 
-st.set_page_config(page_title="Attendance & Engagement Agent", layout="wide")
-st.markdown("""
-<style>
-    .stApp { background: #f5f7fb; }
-    [data-testid="stHeader"] { background: rgba(245, 247, 251, 0.92); }
-    [data-testid="stSidebar"] { background: #111827; }
-    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h1,
-    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h2,
-    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h3 { color: #f8fafc; }
-    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p { color: #aebbd0; }
-    [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { color: #e5e7eb; }
-    [data-testid="stSidebar"] input { color: #111827 !important; background: #ffffff; }
-    [data-testid="stSidebar"] [data-baseweb="select"] * { color: #111827 !important; }
-    .block-container { max-width: 1440px; padding-top: 2rem; padding-bottom: 3rem; }
-    .app-brand { color: #93c5fd; font-size: .78rem; font-weight: 700; letter-spacing: .12em;
-                 text-transform: uppercase; margin: 0 0 .35rem; }
-    .hero { background: linear-gradient(120deg, #172554 0%, #1e3a8a 58%, #2563eb 100%);
-            border-radius: 18px; padding: 1.65rem 2rem; margin: 0 0 1.4rem; color: white; }
-    .hero h1 { color: white; font-size: 2rem; line-height: 1.2; margin: 0 0 .45rem; }
-    .hero p { color: #dbeafe; font-size: 1rem; margin: 0; }
-    .feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-                    gap: 1rem; margin: .65rem 0 1.5rem; }
-    .feature-card { min-height: 148px; background: #fff; border: 1px solid #e5eaf2;
-                    border-radius: 15px; padding: 1.2rem 1.25rem;
-                    box-shadow: 0 3px 12px rgba(15, 23, 42, .045);
-                    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
-    .feature-card:hover { transform: translateY(-2px); border-color: #bfdbfe;
-                          box-shadow: 0 8px 20px rgba(37, 99, 235, .09); }
-    .st-key-feature_cards [data-testid="stButton"] > button {
-        min-height: 148px; height: 100%; padding: 1.2rem 1.25rem; text-align: left;
-        white-space: pre-wrap; align-items: flex-start; border: 1px solid #e5eaf2;
-        border-radius: 15px; background: #fff; color: #172554;
-        box-shadow: 0 3px 12px rgba(15, 23, 42, .045);
-    }
-    .st-key-feature_cards [data-testid="stButton"] > button:hover {
-        border-color: #bfdbfe; color: #172554;
-        box-shadow: 0 8px 20px rgba(37, 99, 235, .09);
-    }
-    .st-key-feature_cards [data-testid="stButton"] > button p {
-        white-space: pre-wrap; text-align: left;
-    }
-    .st-key-feature_cards [class*="st-key-feature_card_"] { position: relative; }
-    .st-key-feature_cards [class*="st-key-feature_card_"]:hover,
-    .st-key-feature_cards [class*="st-key-feature_card_"]:focus-within { z-index: 5; }
-    .feature-hover-preview {
-        display: none; position: absolute; inset: 0; z-index: 2; pointer-events: none;
-        padding: 1.2rem 1.25rem; border: 1px solid #bfdbfe; border-radius: 15px;
-        background: #fff; box-shadow: 0 8px 20px rgba(37, 99, 235, .12);
-        color: #334155; line-height: 1.55;
-    }
-    .feature-hover-preview strong { display: block; color: #172554; margin-bottom: .55rem; }
-    .st-key-feature_cards [class*="st-key-feature_card_"]:hover .feature-hover-preview,
-    .st-key-feature_cards [class*="st-key-feature_card_"]:focus-within .feature-hover-preview {
-        display: block;
-    }
-    .feature-icon { display: inline-flex; align-items: center; justify-content: center;
-                    width: 2.35rem; height: 2.35rem; border-radius: 11px;
-                    background: #eff6ff; font-size: 1.2rem; margin-bottom: .75rem; }
-    .feature-card h3 { color: #172554; font-size: 1rem; margin: 0 0 .38rem; }
-    .feature-card p { color: #64748b; font-size: .9rem; line-height: 1.5; margin: 0; }
-    .home-section-caption { color: #64748b; margin-top: -.65rem; margin-bottom: .85rem; }
-    @media (max-width: 850px) { .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 560px) { .feature-grid { grid-template-columns: 1fr; }
-                                 .feature-card { min-height: 0; } }
-    [data-testid="stMetric"] { background: white; border: 1px solid #e5eaf2; border-radius: 14px;
-                               padding: 1rem 1.1rem; box-shadow: 0 2px 8px rgba(15, 23, 42, .035); }
-    [data-testid="stMetricLabel"] { color: #64748b; font-weight: 600; }
-    [data-testid="stMetricValue"] { color: #172554; }
-    [data-testid="stTabs"] button { font-weight: 600; }
-    [data-testid="stTabs"] button[aria-selected="true"] { color: #1d4ed8; }
-    [data-testid="stDataFrame"] { border: 1px solid #e5eaf2; border-radius: 12px; overflow: hidden; }
-    div.stButton > button[kind="primary"] { border-radius: 9px; font-weight: 650; }
-    div[data-testid="stAlert"] { border-radius: 12px; }
-    h2, h3 { color: #172554; }
-</style>
-""", unsafe_allow_html=True)
+st.set_page_config(page_title="EngageAgent | Attendance & Engagement", layout="wide")
+stylesheet = Path(__file__).with_name("styles.css").read_text(encoding="utf-8")
+st.markdown(f"<style>{stylesheet}</style>", unsafe_allow_html=True)
 
 FEATURE_PAGES = [
-    ("attendance", "📋", "Presence-based attendance",
-     "Track cumulative face presence, thresholds, and attendance exports."),
-    ("registration", "🪪", "Student registry",
-     "Manage consent-based student profiles, enrollment numbers, and face photos."),
-    ("live_attendance", "📷", "Live camera sessions",
-     "Run timed webcam attendance and review recognized presence."),
-    ("engagement", "📈", "Engagement trends",
-     "Explore attention, movement, room noise, and speech signals over time."),
-    ("instructor_notes", "💡", "Instructor notes",
-     "Review evidence-grounded prompts about session trends."),
-    ("learner_view", "🔎", "Individual learner summaries",
-     "Review individual reflections without grades or peer comparisons."),
+    ("chat", "auto_awesome", "Chat with your agent",
+     "Ask questions about attendance and engagement."),
+    ("attendance", "how_to_reg", "Presence-based attendance",
+     "Review participant presence and export attendance records."),
+    ("registration", "person_add", "Student registry",
+     "Manage consent-based student records."),
+    ("live_attendance", "videocam", "Live camera sessions",
+     "Run a timed webcam attendance session."),
+    ("engagement", "query_stats", "Engagement trends",
+     "Review engagement and room-signal trends."),
+    ("instructor_notes", "lightbulb", "Instructor notes",
+     "Explore the evidence behind teaching prompts."),
+    ("learner_view", "person_search", "Individual learner summaries",
+     "Review a learner's own session summary."),
 ]
 
 FEATURE_PAGE_TITLES = {page: title for page, _, title, _ in FEATURE_PAGES}
-FEATURE_PREVIEWS = {
-    "attendance": "Review present and absent students, face-presence duration, and downloadable session attendance records.",
-    "registration": "Register students with their institution, unique enrollment number, and consented face photo.",
-    "live_attendance": "Choose the camera and attendance threshold, then run and save a timed face-recognition session.",
-    "engagement": "Explore class engagement, room-noise, speech-activity, and participant trends across the session.",
-    "instructor_notes": "Read evidence-grounded session prompts with the observations that informed each suggestion.",
-    "learner_view": "Review a selected learner's attendance and session reflection without rankings.",
-}
 
 
 def render_feature_cards() -> None:
@@ -129,28 +50,25 @@ def render_feature_cards() -> None:
             for column, (page, icon, title, description) in zip(
                 columns, FEATURE_PAGES[row_start:row_start + 3]
             ):
-                with column:
-                    with st.container(key=f"feature_card_{page}"):
-                        if st.button(
-                            f"{icon}  **{title}**\n\n{description}\n\nOpen feature →",
-                            key=f"open_feature_{page}",
-                            use_container_width=True,
-                        ):
-                            st.session_state["instructor_page"] = page
-                            st.rerun()
-                        st.markdown(
-                            '<div class="feature-hover-preview">'
-                            f"<strong>{html.escape(title)}</strong>"
-                            f"{html.escape(FEATURE_PREVIEWS[page])}</div>",
-                            unsafe_allow_html=True,
-                        )
+                with column, st.container(border=True):
+                    st.markdown(f"### :material/{icon}: {title}")
+                    st.write(description)
+                    if st.button(
+                        "Open feature",
+                        key=f"open_feature_{page}",
+                        icon=":material/arrow_forward:",
+                        width="stretch",
+                    ):
+                        st.session_state["instructor_page"] = page
+                        st.rerun()
 
 
 OUT = Path(os.environ.get("ATTENDANCE_DATA_DIR", "output"))
-st.sidebar.markdown("### Dashboard")
-st.sidebar.caption("Session insights and student records stay on this machine.")
-st.sidebar.warning("No sign-in is required. Anyone with dashboard access can view and change records.")
-registry = StudentRegistry(OUT / "student_registry.sqlite3")
+try:
+    registry = StudentRegistry(OUT / "student_registry.sqlite3")
+except sqlite3.Error as error:
+    st.error(f"Could not open the local student registry: {error}")
+    st.stop()
 st.session_state["instructor_page"] = st.session_state.get("instructor_page", "home")
 requested_feature = st.query_params.get("feature")
 if requested_feature is not None:
@@ -163,9 +81,51 @@ if requested_feature is not None:
         st.session_state["instructor_page"] = "home"
         del st.query_params["feature"]
 sessions = sorted([p for p in OUT.glob("session_*") if p.is_dir()], reverse=True) if OUT.exists() else []
-choice = st.sidebar.selectbox("Choose a session", ["(synthetic demo)"] + [p.name for p in sessions])
-registered = registry.list_students()
-st.sidebar.caption(f"{len(sessions)} saved session{'s' if len(sessions) != 1 else ''} · {len(registered)} registered students")
+session_options = ["(synthetic demo)"] + [p.name for p in sessions]
+
+if st.session_state.get("selected_session") not in session_options:
+    st.session_state["selected_session"] = session_options[0]
+if st.session_state.get("attendance_filter") not in {"Everyone", "Present", "Absent"}:
+    st.session_state["attendance_filter"] = "Everyone"
+
+
+def reset_dashboard_filters() -> None:
+    st.session_state["selected_session"] = session_options[0]
+    st.session_state["attendance_filter"] = "Everyone"
+
+
+with st.sidebar:
+    st.markdown("### EngageAgent")
+    st.caption("Session insights and student records stay on this machine.")
+    st.selectbox("Selected session", session_options, key="selected_session")
+    st.selectbox(
+        "Attendance status",
+        ["Everyone", "Present", "Absent"],
+        key="attendance_filter",
+        help="Used on the attendance page.",
+    )
+    st.button(
+        "Reset filters",
+        icon=":material/filter_alt_off:",
+        key="reset_dashboard_filters",
+        on_click=reset_dashboard_filters,
+        width="stretch",
+    )
+    st.warning(
+        "No sign-in is required. Anyone with dashboard access can view and change records."
+    )
+
+choice = st.session_state["selected_session"]
+try:
+    with st.spinner("Loading student registry…"):
+        registered = registry.list_students()
+except sqlite3.Error as error:
+    st.error(f"Could not load student records from the local registry: {error}")
+    st.stop()
+st.sidebar.caption(
+    f"{len(sessions)} saved session{'s' if len(sessions) != 1 else ''} · "
+    f"{len(registered)} registered students"
+)
 
 
 @st.cache_data
@@ -185,8 +145,74 @@ def load_saved(folder: Path):
             js("suggestions.json"), js("student_analytics.json"), js("summary.json"))
 
 
-att, timeline, scores, suggestions, students, summary = (
-    load_demo() if choice == "(synthetic demo)" else load_saved(OUT / choice))
+def render_time_series(
+    data: pd.DataFrame,
+    value_column: str,
+    title: str,
+    y_label: str,
+    alt_text: str,
+) -> None:
+    if "t_start" not in data or value_column not in data:
+        st.info(f"{title} is unavailable for this session.")
+        return
+    chart_data = pd.DataFrame({
+        "Time (minutes)": data["t_start"] / 60,
+        y_label: data[value_column],
+    }).dropna()
+    if chart_data.empty:
+        st.info(f"No {title.casefold()} data is available for this session.")
+        return
+    st.subheader(title)
+    st.line_chart(
+        chart_data,
+        x="Time (minutes)",
+        y=y_label,
+        x_label="Time (minutes)",
+        y_label=y_label,
+        color="#7C3AED",
+        height=280,
+        width="stretch",
+        alt=alt_text,
+    )
+
+
+def render_presence_chart(data: pd.DataFrame) -> None:
+    if data.empty or not {"participant_id", "presence_seconds", "status"}.issubset(data.columns):
+        st.info("Presence-duration chart is not available for this session.")
+        return
+    chart_data = data[["participant_id", "presence_seconds"]].rename(
+        columns={
+            "participant_id": "participant",
+            "presence_seconds": "seconds",
+        }
+    )
+    st.subheader("Cumulative presence by participant")
+    st.bar_chart(
+        chart_data,
+        x="participant",
+        y="seconds",
+        horizontal=True,
+        color="#7C3AED",
+        x_label="Participant",
+        y_label="Time present (seconds)",
+        height=max(220, min(420, 26 * len(chart_data))),
+        width="stretch",
+        alt="Horizontal bar chart of cumulative presence in seconds for each participant. "
+            "The table also shows each participant's attendance status.",
+    )
+
+
+try:
+    with st.spinner("Loading selected session…"):
+        att, timeline, scores, suggestions, students, summary = (
+            load_demo() if choice == "(synthetic demo)" else load_saved(OUT / choice)
+        )
+except (OSError, ValueError) as error:
+    st.error(
+        "Could not load the selected session. Check that its saved files are readable, "
+        f"then choose another session. Details: {error}"
+    )
+    st.stop()
 
 current_page = st.session_state.get("instructor_page", "home")
 if current_page != "home" and current_page not in FEATURE_PAGE_TITLES:
@@ -194,163 +220,205 @@ if current_page != "home" and current_page not in FEATURE_PAGE_TITLES:
     st.session_state["instructor_page"] = "home"
 
 if current_page == "home":
-    st.markdown("""
-    <div class="hero">
-      <div class="app-brand">Classroom dashboard · local processing</div>
-      <h1>Attendance &amp; Engagement</h1>
-      <p>Review class sessions, explore engagement patterns, and manage student attendance.</p>
-    </div>
-    """, unsafe_allow_html=True)
+    st.title("Attendance & Engagement")
+    st.caption(
+        "Classroom session insights, attendance, and engagement signals. "
+        "Engagement is a trend for reflection, not an individual score."
+    )
 else:
     if st.button("← Home", key="feature_page_home"):
         st.session_state["instructor_page"] = "home"
         st.query_params.clear()
         st.rerun()
-    st.markdown(f"""
-    <div class="hero">
-      <div class="app-brand">Classroom dashboard · feature page</div>
-      <h1>{html.escape(FEATURE_PAGE_TITLES[current_page])}</h1>
-      <p>Selected session: {html.escape("Synthetic demo" if choice == "(synthetic demo)" else choice)}</p>
-    </div>
-    """, unsafe_allow_html=True)
+    st.title(FEATURE_PAGE_TITLES[current_page])
+    st.caption(
+        f"Selected session: {'Synthetic demo' if choice == '(synthetic demo)' else choice}"
+    )
 
 with_home = current_page == "home"
-if with_home:
-    st.subheader("Welcome to your classroom workspace")
-    session_label = "Synthetic demo" if choice == "(synthetic demo)" else choice
-    st.markdown(
-        f'<p class="home-section-caption">Selected session: <strong>{html.escape(session_label)}</strong>'
-        " · Select a feature to open its dedicated page.</p>",
-        unsafe_allow_html=True,
-    )
+if current_page == "chat":
+    render_chat_page(summary)
+elif with_home:
+    st.header("Workspace")
+    st.caption("Choose an area to explore, or review the selected session below.")
     render_feature_cards()
 
-    st.subheader("Session overview")
-    st.caption("A quick summary of the selected class session. Engagement is a trend, not a grade.")
-    metric_columns = st.columns(4)
-    metric_columns[0].metric("Session length", f"{summary['duration_seconds'] / 60:.0f} min")
-    metric_columns[1].metric(
-        "Attendance",
-        f"{summary['participants_present']} / {summary['participants_detected']}",
-        help="Participants above the configured cumulative presence threshold.",
-    )
-    metric_columns[2].metric(
-        "Mean engagement",
-        f"{summary['mean_class_engagement']:.1f}" if summary["mean_class_engagement"] is not None else "—",
-        help="Engagement is a session trend, not a grade or assessment.",
-    )
-    noise = summary.get("mean_noise_db")
-    metric_columns[3].metric("Mean room noise", f"{noise:.1f} dBFS" if noise is not None else "—")
+    st.header("Selected session overview")
+    with st.container(border=True):
+        metric_columns = st.columns(4)
+        metric_columns[0].metric(
+            "Session length",
+            f"{summary['duration_seconds'] / 60:.0f} min",
+        )
+        metric_columns[1].metric(
+            "Present participants",
+            f"{summary['participants_present']} / {summary['participants_detected']}",
+            help="Participants above the cumulative presence threshold.",
+        )
+        engagement = summary.get("mean_class_engagement")
+        metric_columns[2].metric(
+            "Mean class engagement",
+            f"{engagement:.1f} / 100" if engagement is not None else "—",
+            help="A session trend for reflection, not a grade or individual score.",
+        )
+        noise = summary.get("mean_noise_db")
+        metric_columns[3].metric(
+            "Mean room noise",
+            f"{noise:.1f} dBFS" if noise is not None else "—",
+        )
 
-    left, right = st.columns([1.4, 1])
-    with left:
-        st.subheader("Attendance at a glance")
-        st.caption("Presence is cumulative; a brief face detection alone does not count as attendance.")
-        if att.empty:
-            st.info("No attendance records are available for this session.")
-        else:
-            st.dataframe(
-                att[["participant_id", "status", "presence_seconds", "presence_percent",
-                     "first_seen", "last_seen"]],
-                hide_index=True,
-                use_container_width=True,
-                column_config={
-                    "participant_id": st.column_config.TextColumn("Participant"),
-                    "status": st.column_config.TextColumn("Status"),
-                    "presence_seconds": st.column_config.NumberColumn("Time present", format="%.1f s"),
-                    "presence_percent": st.column_config.ProgressColumn(
-                        "Session coverage", min_value=0, max_value=100, format="%.0f%%"
-                    ),
-                    "first_seen": st.column_config.TextColumn("First seen"),
-                    "last_seen": st.column_config.TextColumn("Last seen"),
-                },
+    attendance_tab, engagement_tab, notes_tab = st.tabs(
+        ["Attendance", "Engagement", "Instructor notes"],
+        on_change="rerun",
+    )
+    if attendance_tab.open:
+        with attendance_tab, st.container(border=True):
+            st.caption(
+                "Presence is cumulative. A brief detection alone does not count as attendance."
             )
-    with right:
-        st.subheader("Engagement over time")
-        if not timeline.empty and "class_engagement" in timeline:
-            chart = timeline.copy()
-            chart["minute"] = chart["t_start"] / 60
-            st.area_chart(chart.set_index("minute")["class_engagement"], height=245)
-            st.caption("Per-window class trend · not an individual score.")
-        else:
-            st.info("No engagement timeline is available.")
-
-    if suggestions:
-        st.subheader("Instructor notes")
-        for suggestion in suggestions[:2]:
-            st.info(f"**{suggestion['priority'].upper()} · {suggestion['time_range']}**  \n"
-                    f"{suggestion['suggestion']}")
-    else:
-        st.success("No instructor notes were generated for this session.")
+            if att.empty:
+                st.info("No attendance records are available for this session.")
+            else:
+                render_presence_chart(att)
+                st.dataframe(
+                    att[["participant_id", "status", "presence_seconds", "presence_percent",
+                         "first_seen", "last_seen"]],
+                    hide_index=True,
+                    width="stretch",
+                    column_config={
+                        "participant_id": st.column_config.TextColumn("Participant"),
+                        "status": st.column_config.TextColumn("Attendance status"),
+                        "presence_seconds": st.column_config.NumberColumn("Time present", format="%.1f s"),
+                        "presence_percent": st.column_config.ProgressColumn(
+                            "Session coverage", min_value=0, max_value=100, format="%.0f%%"
+                        ),
+                        "first_seen": st.column_config.TextColumn("First seen"),
+                        "last_seen": st.column_config.TextColumn("Last seen"),
+                    },
+                )
+    if engagement_tab.open:
+        with engagement_tab, st.container(border=True):
+            st.caption("Class-level signals across time windows; these are not individual judgments.")
+            render_time_series(
+                timeline,
+                "class_engagement",
+                "Class engagement",
+                "Engagement (0–100)",
+                "Line chart of class engagement by minute. This is a class-level trend.",
+            )
+    if notes_tab.open:
+        with notes_tab, st.container(border=True):
+            if suggestions:
+                for suggestion in suggestions[:2]:
+                    st.info(
+                        f"**{suggestion['priority'].upper()} · {suggestion['time_range']}**  \n"
+                        f"{suggestion['suggestion']}"
+                    )
+            else:
+                st.success("No instructor notes were generated for this session.")
 
 if current_page == "attendance":
-    st.subheader("Session attendance")
-    st.caption("Attendance is based on cumulative presence. Review records before using them officially.")
+    st.caption(
+        "Attendance is based on cumulative presence. Review records before using them officially."
+    )
     if att.empty:
         st.info("No attendance records are available for this session.")
     else:
-        filter_column, summary_column, download_column = st.columns([1, 1, 1])
-        status_filter = filter_column.selectbox(
-            "Show students", ["Everyone", "Present", "Absent"], key="attendance_status_filter"
-        )
-        present_count = int((att["status"] == "present").sum())
-        summary_column.metric("Marked present", f"{present_count} / {len(att)}")
-        download_column.download_button(
-            "Download attendance CSV",
-            data=att.to_csv(index=False).encode("utf-8"),
-            file_name=f"{choice.removeprefix('session_')}_attendance.csv",
-            mime="text/csv",
-            use_container_width=True,
-        )
         attendance_view = att
+        status_filter = st.session_state["attendance_filter"]
         if status_filter != "Everyone":
             attendance_view = att[att["status"].str.casefold() == status_filter.casefold()]
-        st.dataframe(
-            attendance_view,
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "participant_id": st.column_config.TextColumn("Participant"),
-                "status": st.column_config.TextColumn("Status"),
-                "presence_seconds": st.column_config.NumberColumn("Time present", format="%.1f s"),
-                "presence_percent": st.column_config.ProgressColumn(
-                    "Session coverage", min_value=0, max_value=100, format="%.0f%%"
-                ),
-                "first_seen": st.column_config.TextColumn("First seen"),
-                "last_seen": st.column_config.TextColumn("Last seen"),
-            },
-        )
+        with st.container(border=True):
+            metric_columns = st.columns(3)
+            present_count = int((att["status"] == "present").sum())
+            metric_columns[0].metric("Marked present", f"{present_count} / {len(att)}")
+            metric_columns[1].metric("Showing", len(attendance_view))
+            metric_columns[2].download_button(
+                "Download attendance CSV",
+                data=att.to_csv(index=False).encode("utf-8"),
+                file_name=f"{choice.removeprefix('session_')}_attendance.csv",
+                mime="text/csv",
+                width="stretch",
+            )
+        if attendance_view.empty:
+            st.info(f"No {status_filter.casefold()} attendance records match this session.")
+        else:
+            table_tab, chart_tab = st.tabs(
+                ["Attendance table", "Presence chart"],
+                on_change="rerun",
+            )
+            if table_tab.open:
+                with table_tab, st.container(border=True):
+                    st.dataframe(
+                        attendance_view,
+                        hide_index=True,
+                        width="stretch",
+                        column_config={
+                            "participant_id": st.column_config.TextColumn("Participant"),
+                            "status": st.column_config.TextColumn("Attendance status"),
+                            "presence_seconds": st.column_config.NumberColumn(
+                                "Time present", format="%.1f s"
+                            ),
+                            "presence_percent": st.column_config.ProgressColumn(
+                                "Session coverage", min_value=0, max_value=100, format="%.0f%%"
+                            ),
+                            "first_seen": st.column_config.TextColumn("First seen"),
+                            "last_seen": st.column_config.TextColumn("Last seen"),
+                        },
+                    )
+            if chart_tab.open:
+                with chart_tab, st.container(border=True):
+                    render_presence_chart(attendance_view)
 
 if current_page == "registration":
-    st.subheader("Student directory")
     st.caption(
         "Add an authorized student record. The photo and face template are stored in the local database."
     )
     details, photo_column = st.columns([1, 1.15], gap="large")
     with details:
-        st.markdown("#### Student details")
-        name = st.text_input("Full name", key="student_name", placeholder="e.g. Alex Morgan")
-        institution = st.text_input(
-            "School or college", key="student_institution", placeholder="Institution name"
-        )
-        enrollment_number = st.text_input(
-            "Enrollment number", key="student_enrollment", placeholder="Unique student ID"
-        )
-        consent = st.checkbox("I have the student's permission to store and use this face photo.")
-    with photo_column:
-        st.markdown("#### Student photo")
-        image_source = st.radio(
-            "Choose a photo source", ["Take a photo", "Upload a photo"], horizontal=True
-        )
-        if image_source == "Take a photo":
-            photo_file = st.camera_input("Capture a clear, front-facing photo", key="student_camera")
-        else:
-            photo_file = st.file_uploader(
-                "Upload a clear, front-facing photo", type=["jpg", "jpeg", "png"],
-                key="student_photo",
+        with st.container(border=True):
+            st.header("Student details")
+            name = st.text_input("Full name", key="student_name", placeholder="e.g. Alex Morgan")
+            institution = st.text_input(
+                "School or college", key="student_institution", placeholder="Institution name"
             )
-        if photo_file is not None:
-            st.image(photo_file, caption="Photo to be registered", width=220)
+            enrollment_number = st.text_input(
+                "Enrollment number", key="student_enrollment", placeholder="Unique student ID"
+            )
+            consent = st.checkbox(
+                "I have the student's permission to store and use this face photo."
+            )
+    with photo_column:
+        with st.container(border=True):
+            st.header("Student photo")
+            image_source = st.radio(
+                "Choose a photo source",
+                ["Take a photo", "Upload a photo"],
+                horizontal=True,
+                key="student_photo_source",
+            )
+            if image_source == "Take a photo":
+                photo_file = st.camera_input(
+                    "Capture a clear, front-facing photo",
+                    key="student_camera",
+                    help=(
+                        "Select Take Photo to start the camera, then allow access in your "
+                        "browser. Camera access requires localhost or HTTPS."
+                    ),
+                )
+                st.caption(
+                    "Select **Take Photo** in the camera control, then allow camera access "
+                    "when your browser asks. Camera access requires localhost or HTTPS. "
+                    "If access was blocked before, enable it in your browser's site settings."
+                )
+            else:
+                photo_file = st.file_uploader(
+                    "Upload a clear, front-facing photo",
+                    type=["jpg", "jpeg", "png"],
+                    key="student_photo",
+                )
+            if photo_file is not None:
+                st.image(photo_file, caption="Photo to be registered", width=220)
     if st.button("Register student", type="primary"):
         if not consent:
             st.error("Confirm the student's permission before registering.")
@@ -365,29 +433,30 @@ if current_page == "registration":
                 st.error(str(error))
             except sqlite3.IntegrityError:
                 st.error("That enrollment number is already registered.")
+            except sqlite3.Error as error:
+                st.error(f"Could not save this student record: {error}")
             else:
                 st.success(f"Student registered (database ID {student_id}).")
 
-    st.divider()
-    st.subheader(f"Registered students · {len(registered)}")
-    if registered:
-        st.dataframe(
-            pd.DataFrame(registered),
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "id": None,
-                "name": st.column_config.TextColumn("Student"),
-                "institution": st.column_config.TextColumn("School / college"),
-                "enrollment_number": st.column_config.TextColumn("Enrollment no."),
-                "created_at": st.column_config.DatetimeColumn("Registered"),
-            },
-        )
-    else:
-        st.info("Your directory is empty. Add a student above to prepare for face attendance.")
+    with st.container(border=True):
+        st.header(f"Registered students · {len(registered)}")
+        if registered:
+            st.dataframe(
+                pd.DataFrame(registered),
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    "id": None,
+                    "name": st.column_config.TextColumn("Student"),
+                    "institution": st.column_config.TextColumn("School / college"),
+                    "enrollment_number": st.column_config.TextColumn("Enrollment no."),
+                    "created_at": st.column_config.DatetimeColumn("Registered"),
+                },
+            )
+        else:
+            st.info("Your directory is empty. Add a student above to prepare for face attendance.")
 
 if current_page == "live_attendance":
-    st.subheader("Start live attendance")
     st.caption("Recognized presence accumulates during the class and is saved when the session ends.")
     st.warning(
         "Face recognition can be wrong or miss students. Review saved records before treating them "
@@ -397,107 +466,182 @@ if current_page == "live_attendance":
         "Local processing only: the webcam feed is not saved or sent to a service. "
         "Only recognized presence duration and attendance timestamps are stored."
     )
-    camera_col, duration_col = st.columns(2)
-    camera_index = camera_col.number_input("Camera index", min_value=0, step=1, value=0)
-    duration_minutes = duration_col.number_input(
-        "Session duration (minutes)", min_value=1, max_value=240, value=45, step=1
-    )
-    presence_col, threshold_col = st.columns(2)
-    required_seconds = presence_col.number_input(
-        "Seconds required to mark present", min_value=1, max_value=3600, value=30, step=5
-    )
-    confidence_threshold = threshold_col.slider(
-        "Face-match confidence limit (lower is stricter)", min_value=20, max_value=100, value=60
-    )
-    if st.button("Start camera attendance", type="primary"):
-        if not registered:
-            st.error("Register at least one student before starting attendance.")
-        else:
-            progress = st.progress(0.0, text="Preparing local face recognizer…")
-            try:
-                records = run_camera_attendance(
-                    registry,
-                    camera_index=int(camera_index),
-                    duration_seconds=float(duration_minutes * 60),
-                    required_presence_seconds=float(required_seconds),
-                    confidence_threshold=float(confidence_threshold),
-                    progress_callback=lambda fraction, elapsed: progress.progress(
-                        fraction, text=f"Attendance running: {elapsed:.0f}s elapsed"
-                    ),
-                )
-            except (RuntimeError, ValueError) as error:
-                progress.empty()
-                st.error(str(error))
+    with st.container(border=True):
+        st.header("Session settings")
+        camera_col, duration_col = st.columns(2)
+        camera_index = camera_col.number_input("Camera index", min_value=0, step=1, value=0)
+        duration_minutes = duration_col.number_input(
+            "Session duration (minutes)", min_value=1, max_value=240, value=45, step=1
+        )
+        presence_col, threshold_col = st.columns(2)
+        required_seconds = presence_col.number_input(
+            "Seconds required to mark present", min_value=1, max_value=3600, value=30, step=5
+        )
+        confidence_threshold = threshold_col.slider(
+            "Face-match confidence limit (lower is stricter)",
+            min_value=20,
+            max_value=100,
+            value=60,
+        )
+        if st.button(
+            "Start camera attendance",
+            type="primary",
+            icon=":material/videocam:",
+        ):
+            if not registered:
+                st.error("Register at least one student before starting attendance.")
             else:
-                progress.progress(1.0, text="Attendance session saved.")
-                by_id = {student["id"]: student for student in registered}
-                report = pd.DataFrame([
-                    {**by_id[row["student_id"]], **row} for row in records
-                ])
-                st.success("Attendance session completed and saved to the local database.")
-                st.dataframe(report, hide_index=True, use_container_width=True)
+                progress = st.progress(0.0, text="Preparing local face recognizer…")
+                try:
+                    records = run_camera_attendance(
+                        registry,
+                        camera_index=int(camera_index),
+                        duration_seconds=float(duration_minutes * 60),
+                        required_presence_seconds=float(required_seconds),
+                        confidence_threshold=float(confidence_threshold),
+                        progress_callback=lambda fraction, elapsed: progress.progress(
+                            fraction, text=f"Attendance running: {elapsed:.0f}s elapsed"
+                        ),
+                    )
+                except (RuntimeError, ValueError) as error:
+                    progress.empty()
+                    st.error(str(error))
+                else:
+                    progress.progress(1.0, text="Attendance session saved.")
+                    by_id = {student["id"]: student for student in registered}
+                    report = pd.DataFrame([
+                        {**by_id[row["student_id"]], **row} for row in records
+                    ])
+                    st.success("Attendance session completed and saved to the local database.")
+                    st.dataframe(report, hide_index=True, width="stretch")
 
-    history = registry.recent_attendance()
-    if history:
-        st.divider()
-        st.subheader("Recent attendance history")
-        st.dataframe(pd.DataFrame(history), hide_index=True, use_container_width=True)
+    try:
+        with st.spinner("Loading recent attendance…"):
+            history = registry.recent_attendance()
+    except sqlite3.Error as error:
+        st.error(f"Could not load recent attendance from the local registry: {error}")
+    else:
+        with st.container(border=True):
+            st.subheader("Recent attendance history")
+            if history:
+                st.dataframe(pd.DataFrame(history), hide_index=True, width="stretch")
+            else:
+                st.info("No saved live-attendance sessions are available yet.")
 
 if current_page == "engagement":
     if not timeline.empty:
-        tl = timeline.copy()
-        tl["minute"] = tl["t_start"] / 60
-        st.subheader("Session engagement")
-        st.caption("Class-level signals summarized in time windows; these are not grades or individual judgments.")
-        st.area_chart(tl.set_index("minute")["class_engagement"], height=320)
-        left, right = st.columns(2)
-        with left:
-            st.subheader("Room noise")
-            st.line_chart(tl.set_index("minute")["noise_db"])
-        with right:
-            st.subheader("Speech activity")
-            st.bar_chart(tl.set_index("minute")["speech_ratio"])
-        if "participants" in tl:
-            st.subheader("Visible participants")
-            st.line_chart(tl.set_index("minute")["participants"])
+        engagement_tab, environment_tab, participants_tab = st.tabs(
+            ["Engagement", "Room audio", "Visible participants"],
+            on_change="rerun",
+        )
+        if engagement_tab.open:
+            with engagement_tab, st.container(border=True):
+                st.caption(
+                    "Class-level engagement by time window. This trend is not an individual score."
+                )
+                render_time_series(
+                    timeline,
+                    "class_engagement",
+                    "Class engagement",
+                    "Engagement (0–100)",
+                    "Line chart of class engagement by minute. This is a class-level trend.",
+                )
+        if environment_tab.open:
+            with environment_tab, st.container(border=True):
+                audio_columns = st.columns(2)
+                with audio_columns[0]:
+                    render_time_series(
+                        timeline,
+                        "noise_db",
+                        "Room noise",
+                        "Noise level (dBFS)",
+                        "Line chart of room-noise level in dBFS by minute.",
+                    )
+                with audio_columns[1]:
+                    render_time_series(
+                        timeline,
+                        "speech_ratio",
+                        "Speech activity",
+                        "Speech ratio (0–1)",
+                        "Line chart of speech activity ratio by minute.",
+                    )
+        if participants_tab.open:
+            with participants_tab, st.container(border=True):
+                render_time_series(
+                    timeline,
+                    "participants",
+                    "Visible participants",
+                    "Participant count",
+                    "Line chart of visible participant count by minute.",
+                )
     else:
         st.info("No engagement timeline is available for this session.")
 
 if current_page == "instructor_notes":
-    st.subheader("Instructor notes")
     st.caption("Assistive, evidence-grounded prompts. Use your judgment and classroom context.")
     if not suggestions:
         st.info("No suggestions for this session.")
-    for s in suggestions:
-        with st.expander(f"{s['priority'].upper()} · {s['time_range']} · {s['suggestion']}"):
-            st.write(s["why"])
-            st.caption("Observed evidence")
-            st.json(s["evidence"], expanded=False)
+    else:
+        for s in suggestions:
+            with st.container(border=True):
+                st.markdown(
+                    f"**{s['priority'].upper()} · {s['time_range']}**\n\n{s['suggestion']}"
+                )
+                st.caption("Why this suggestion was generated")
+                st.write(s["why"])
+                with st.expander("Observed evidence"):
+                    st.json(s["evidence"], expanded=False)
 
 if current_page == "learner_view":
-    st.subheader("Individual session view")
     st.caption("Individual session summary. No grades, rankings, or peer comparisons.")
     ids = [s["participant_id"] for s in students]
     if ids:
-        pid = st.selectbox("Participant", ids)
+        pid = st.selectbox("Select a participant", ids, key="learner_participant")
         s = next(x for x in students if x["participant_id"] == pid)
-        attendance_col, engagement_col = st.columns(2)
-        attendance_col.metric("Attendance", s["attendance"]["status"].title())
-        attendance_col.metric(
-            "Visible time",
-            f"{s['attendance']['presence_seconds']:.1f}s",
-            f"{s['attendance']['presence_percent']:.1f}% of session",
+        summary_tab, trend_tab, reflections_tab = st.tabs(
+            ["Summary", "Engagement trend", "Session reflections"],
+            on_change="rerun",
         )
-        if s["engagement"]:
-            e = s["engagement"]
-            engagement_col.metric("Average engagement", e["average"])
-            engagement_col.metric("Consistency", e["consistency"])
-            st.subheader("Personal session trend")
-            st.line_chart(pd.DataFrame(e["timeline"]).set_index("t_start")["engagement"])
-        else:
-            st.info("There was not enough visible time to calculate an engagement trend.")
-        st.subheader("Session reflections")
-        for n in s["notes"]:
-            st.markdown(f"- {n}")
+        if summary_tab.open:
+            with summary_tab, st.container(border=True):
+                attendance_columns = st.columns(2)
+                attendance_columns[0].metric(
+                    "Attendance status", s["attendance"]["status"].title()
+                )
+                attendance_columns[1].metric(
+                    "Visible time",
+                    f"{s['attendance']['presence_seconds']:.1f} s",
+                    f"{s['attendance']['presence_percent']:.1f}% of session",
+                )
+                if s["engagement"]:
+                    engagement_columns = st.columns(2)
+                    engagement = s["engagement"]
+                    engagement_columns[0].metric(
+                        "Average engagement", engagement["average"]
+                    )
+                    engagement_columns[1].metric(
+                        "Consistency", engagement["consistency"]
+                    )
+                else:
+                    st.info("There was not enough visible time to calculate an engagement trend.")
+        if trend_tab.open:
+            with trend_tab, st.container(border=True):
+                if s["engagement"]:
+                    render_time_series(
+                        pd.DataFrame(s["engagement"]["timeline"]),
+                        "engagement",
+                        "Personal engagement trend",
+                        "Engagement (0–100)",
+                        "Line chart of this participant's engagement trend by minute.",
+                    )
+                else:
+                    st.info("There was not enough visible time to calculate an engagement trend.")
+        if reflections_tab.open:
+            with reflections_tab, st.container(border=True):
+                if s["notes"]:
+                    for note in s["notes"]:
+                        st.markdown(f"- {note}")
+                else:
+                    st.info("No session reflections are available for this participant.")
     else:
         st.info("No individual analytics are available for this session.")

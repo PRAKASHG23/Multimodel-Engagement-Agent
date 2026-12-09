@@ -1,0 +1,182 @@
+:root {
+  --color-primary: #7C3AED;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #A78BFA;
+  --color-on-secondary: #0F172A;
+  --color-accent: #0891B2;
+  --color-on-accent: #000000;
+  --color-background: #FAF5FF;
+  --color-foreground: #1E1B4B;
+  --color-card: #FFFFFF;
+  --color-card-foreground: #1E1B4B;
+  --color-muted: #ECEEF9;
+  --color-muted-foreground: #475569;
+  --color-border: #DDD6FE;
+  --color-destructive: #DC2626;
+  --color-on-destructive: #FFFFFF;
+  --color-ring: #7C3AED;
+  --space-xs: .25rem;
+  --space-sm: .5rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --space-2xl: 3rem;
+  --space-3xl: 4rem;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.05);
+  --shadow-md: 0 4px 6px rgba(0,0,0,.1);
+}
+
+.stApp {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: "DM Sans", "Segoe UI", system-ui, sans-serif;
+}
+.block-container {
+  max-width: 1440px;
+  padding-top: 1.5rem;
+  padding-bottom: 4rem;
+}
+h1, h2, h3, [data-testid="stMetricValue"] {
+  color: var(--color-foreground);
+  font-family: "Space Grotesk", "DM Sans", "Segoe UI", system-ui, sans-serif;
+}
+h1 { font-size: clamp(1.7rem, 3vw, 2.25rem); }
+h2 { font-size: clamp(1.25rem, 2.4vw, 1.65rem); }
+h3 { font-size: 1.1rem; }
+p, label, [data-testid="stCaptionContainer"] {
+  font-family: "DM Sans", "Segoe UI", system-ui, sans-serif;
+}
+[data-testid="stHeader"] { background: rgba(250,245,255,.92); }
+[data-testid="stSidebar"] {
+  background: var(--color-foreground);
+}
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h1,
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h2,
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h3,
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {
+  color: #FFFFFF;
+}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
+  color: #E2E8F0;
+}
+[data-testid="stSidebar"] input,
+[data-testid="stSidebar"] [data-baseweb="select"] * {
+  color: var(--color-foreground) !important;
+}
+[data-testid="stMetric"] {
+  min-height: 7rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-sm);
+}
+[data-testid="stMetricLabel"] {
+  color: #334155;
+  font-size: .88rem;
+  font-weight: 600;
+}
+[data-testid="stMetricValue"] {
+  color: var(--color-foreground);
+  font-size: clamp(1.25rem, 2vw, 1.8rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+[data-testid="stTabs"] button { font-weight: 600; }
+[data-testid="stTabs"] button[aria-selected="true"] { color: #6D28D9; }
+[data-testid="stDataFrame"] { border: 1px solid var(--color-border); border-radius: 10px; }
+[data-testid="stAlert"] { border-radius: 10px; }
+[data-testid="stChatMessage"] {
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-sm);
+}
+[data-testid="stChatInput"] {
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-md);
+}
+[data-testid="stButton"] > button,
+[data-testid="stDownloadButton"] > button {
+  min-height: 2.65rem;
+  border-radius: 9px;
+  font-weight: 600;
+  transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+  cursor: pointer;
+}
+[data-testid="stButton"] > button:focus-visible,
+[data-testid="stDownloadButton"] > button:focus-visible,
+[data-testid="stChatInput"] textarea:focus-visible {
+  outline: 3px solid #7C3AED66;
+  outline-offset: 2px;
+}
+[data-testid="stSidebar"] [data-testid="stButton"] > button {
+  color: var(--color-foreground);
+  background: #FFFFFF;
+  border-color: var(--color-secondary);
+}
+[data-testid="stSidebar"] [data-testid="stButton"] > button p {
+  color: var(--color-foreground) !important;
+}
+[data-testid="stSidebar"] [data-testid="stButton"] > button:hover {
+  background: #F5F3FF;
+  border-color: var(--color-primary);
+}
+.st-key-feature_cards [data-testid="stButton"] > button {
+  min-height: 2.75rem;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  color: var(--color-foreground);
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+  white-space: pre-wrap;
+}
+.st-key-feature_cards [data-testid="stButton"] > button:hover {
+  border-color: var(--color-primary);
+  background: #F5F3FF;
+  box-shadow: var(--shadow-md);
+}
+.st-key-chat_screen {
+  max-width: 860px;
+  margin: 0 auto;
+  padding-bottom: 5rem;
+  color: var(--color-foreground);
+}
+.st-key-chat_welcome {
+  padding: clamp(1.25rem, 4vw, 2rem);
+  margin: .25rem 0 1rem;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #FFFFFF 0%, var(--color-background) 100%);
+  box-shadow: var(--shadow-sm);
+}
+.st-key-chat_welcome h2 {
+  margin: .65rem 0 .45rem;
+  font-family: "Space Grotesk", "DM Sans", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -.03em;
+}
+.st-key-chat_welcome [data-testid="stCaptionContainer"] p {
+  color: #6D28D9;
+  font-weight: 700;
+  letter-spacing: .1em;
+}
+.chat-input-hint { color: #334155; font-size: .85rem; }
+.st-key-chat_screen img { border-radius: 10px; }
+
+@media (max-width: 700px) {
+  .block-container { padding: 1rem 1rem 4rem; }
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: .75rem; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 100%;
+    min-width: 100%;
+  }
+  .st-key-chat_screen [data-testid="stChatMessage"] { padding: .8rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}
