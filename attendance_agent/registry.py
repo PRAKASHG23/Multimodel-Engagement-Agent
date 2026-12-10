@@ -12,7 +12,6 @@ import sqlite3
 import time
 from typing import Callable, Iterator
 
-import cv2
 import numpy as np
 
 from .config import Config
@@ -28,6 +27,18 @@ _MIN_PASSWORD_LENGTH = 12
 _MAX_PASSWORD_LENGTH = 1024
 _MAX_ENROLLMENT_LENGTH = 128
 _INSTRUCTOR_USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+
+
+def _load_cv2():
+    """Load OpenCV only when a face or camera operation is requested."""
+    try:
+        import cv2
+    except ImportError as exc:
+        raise RuntimeError(
+            "OpenCV is required for face registration and live attendance. "
+            "Install the project dependencies with: pip install -r requirements.txt"
+        ) from exc
+    return cv2
 
 
 def _validate_enrollment_number(enrollment_number: str) -> str:
@@ -55,6 +66,7 @@ def _hash_password(password: str, salt: bytes) -> bytes:
 
 
 def _prepare_face(photo: bytes, cfg: Config) -> np.ndarray:
+    cv2 = _load_cv2()
     image = cv2.imdecode(np.frombuffer(photo, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("The uploaded file is not a readable image.")
@@ -81,11 +93,7 @@ class StudentRegistry:
         self.database_path = Path(database_path)
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self.cfg = cfg or Config()
-        self._frontal = cv2.CascadeClassifier(
-            cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-        )
-        if self._frontal.empty():
-            raise RuntimeError("Could not load OpenCV frontal-face cascade.")
+        self._frontal = None
         with self._connection() as connection:
             connection.executescript("""
                 CREATE TABLE IF NOT EXISTS students (
@@ -127,6 +135,16 @@ class StudentRegistry:
                     created_at TEXT NOT NULL
                 );
             """)
+
+    def _frontal_cascade(self):
+        if self._frontal is None:
+            cv2 = _load_cv2()
+            self._frontal = cv2.CascadeClassifier(
+                cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+            )
+            if self._frontal.empty():
+                raise RuntimeError("Could not load OpenCV frontal-face cascade.")
+        return self._frontal
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -331,9 +349,10 @@ class StudentRegistry:
         return [dict(row) for row in rows]
 
     def train_recognizer(self):
+        cv2 = _load_cv2()
         if not hasattr(cv2, "face") or not hasattr(cv2.face, "LBPHFaceRecognizer_create"):
             raise RuntimeError(
-                "Face recognition requires opencv-contrib-python. "
+                "Face recognition requires opencv-contrib-python-headless. "
                 "Install the project dependencies with: pip install -r requirements.txt"
             )
         with self._connection() as connection:
@@ -351,9 +370,10 @@ class StudentRegistry:
         return recognizer
 
     def recognize(self, frame: np.ndarray, recognizer, confidence_threshold: float):
+        cv2 = _load_cv2()
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         gray = cv2.equalizeHist(gray)
-        faces = self._frontal.detectMultiScale(
+        faces = self._frontal_cascade().detectMultiScale(
             gray, scaleFactor=1.1, minNeighbors=5,
             minSize=(self.cfg.min_face_size, self.cfg.min_face_size),
         )
@@ -445,6 +465,7 @@ def run_camera_attendance(
         raise ValueError("Required attendance duration must be greater than zero.")
     if not 0 <= confidence_threshold <= 100:
         raise ValueError("Recognition threshold must be between 0 and 100.")
+    cv2 = _load_cv2()
     recognizer = registry.train_recognizer()
     camera = cv2.VideoCapture(camera_index)
     if not camera.isOpened():

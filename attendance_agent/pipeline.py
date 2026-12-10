@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-import cv2
 import numpy as np
 import pandas as pd
 
@@ -75,6 +74,13 @@ class SessionPipeline:
     # ------------------------------------------------------------------
     def run_video(self, source: str | int, audio_path: str | None = None, use_audio: bool = True,
                   show: bool = False, max_seconds: float | None = None) -> SessionResult:
+        try:
+            import cv2
+        except ImportError as exc:
+            raise RuntimeError(
+                "OpenCV is required for video or camera analysis. Install the project "
+                "dependencies with: pip install -r requirements.txt"
+            ) from exc
         cfg = self.cfg
         live = isinstance(source, int)
         cap = cv2.VideoCapture(source)
@@ -136,6 +142,8 @@ class SessionPipeline:
 
     @staticmethod
     def _draw(frame, tracker: FaceTracker, dets):
+        import cv2
+
         recent = [o for o in tracker.observations[-len(dets):]] if dets else []
         for o in recent:
             x, y = int(o.cx - o.w / 2), int(o.cy - o.h / 2)

@@ -33,11 +33,19 @@ export ATTENDANCE_DATA_DIR='./output'
 streamlit run streamlit_app.py
 ```
 
+For Streamlit Community Cloud, use `streamlit_app.py` as the app file. The
+repository pins Python 3.11 in `runtime.txt`, installs the headless contrib
+OpenCV wheel (including LBPH face recognition), and installs `ffmpeg` and
+`libsndfile1` from `packages.txt`. The dashboard's registration camera uses
+the browser's `st.camera_input`, so it works over HTTPS; the timed live
+attendance feature uses a camera attached to the machine running Streamlit
+and is therefore intended for local/trusted deployments, not a cloud server.
+
 The dashboard includes an optional student registry and timed, camera-based attendance mode. It uses
 OpenCV's LBPH face recognizer and stores enrollment details, photos, and attendance records in
 `student_registry.sqlite3` inside the configured data folder (by default, `output/`) on the machine
 running Streamlit. Install the listed
-`opencv-contrib-python` dependency before using face attendance. Dashboard features are not protected
+`opencv-contrib-python-headless` dependency before using face attendance. Dashboard features are not protected
 by accounts; all visitors can access student registration, named attendance records, and analytics.
 Keep the dashboard on a trusted private network and protect the machine and data folder accordingly.
 The feature cards open dedicated chat, attendance, student registration, live attendance,

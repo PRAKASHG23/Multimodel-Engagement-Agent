@@ -1,6 +1,6 @@
 """Optional Streamlit dashboard (Activity 6.2).
 
-Run:  streamlit run dashboard/app.py
+Run:  streamlit run streamlit_app.py
 Reads saved sessions from ./output (or generates a synthetic demo session).
 """
 import json
@@ -435,6 +435,8 @@ if current_page == "registration":
                 st.error("That enrollment number is already registered.")
             except sqlite3.Error as error:
                 st.error(f"Could not save this student record: {error}")
+            except RuntimeError as error:
+                st.error(str(error))
             else:
                 st.success(f"Student registered (database ID {student_id}).")
 

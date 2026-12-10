@@ -1,18 +1,20 @@
 # --- Computer vision ---
-opencv-contrib-python>=4.8,<5
-numpy>=1.24
+# Use exactly one OpenCV distribution. The headless contrib wheel preserves
+# cv2.face/LBPH while avoiding GUI/libGL requirements on Streamlit Cloud.
+opencv-contrib-python-headless==4.10.0.84
+numpy>=1.26,<2.0
 
 # --- Audio processing ---
-scipy>=1.10
+scipy>=1.11,<2
 soundfile>=0.12
 # Optional: live microphone capture (needs PortAudio on the OS)
 sounddevice>=0.4
 
 # --- Data processing / analytics ---
-pandas>=2.0
+pandas>=2.0,<3
 
 # --- Optional dashboard ---
-streamlit>=1.66
+streamlit>=1.66,<2
 
 # --- Testing ---
 pytest>=7.4

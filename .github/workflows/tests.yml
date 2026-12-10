@@ -8,7 +8,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1
-      - run: pip install opencv-python-headless numpy scipy soundfile pandas pytest streamlit
+      - run: python -m pip install -r requirements.txt
       # A root-level streamlit.py shadows the installed streamlit package and
       # breaks imports such as streamlit.testing.v1. Use streamlit_app.py for
       # deployment instead.

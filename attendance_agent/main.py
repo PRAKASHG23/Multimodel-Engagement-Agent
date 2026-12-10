@@ -65,7 +65,7 @@ def main(argv=None) -> int:
     out = pipe.save(res, Path(args.out) / f"session_{datetime.now():%Y%m%d_%H%M%S}")
     print_report(res)
     print(f"\nResults saved to: {out}")
-    print("Launch the optional dashboard with: streamlit run dashboard/app.py")
+    print("Launch the optional dashboard with: streamlit run streamlit_app.py")
     return 0
 
 

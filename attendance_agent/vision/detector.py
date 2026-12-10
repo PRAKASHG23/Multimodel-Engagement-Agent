@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import cv2
 import numpy as np
 
 from ..config import Config
@@ -33,7 +32,15 @@ def _iou(a, b) -> float:
 
 class FaceDetector:
     def __init__(self, cfg: Config):
+        try:
+            import cv2
+        except ImportError as exc:
+            raise RuntimeError(
+                "OpenCV is required for video or camera analysis. Install the project "
+                "dependencies with: pip install -r requirements.txt"
+            ) from exc
         self.cfg = cfg
+        self._cv2 = cv2
         base = cv2.data.haarcascades
         self.frontal = cv2.CascadeClassifier(base + "haarcascade_frontalface_default.xml")
         self.profile = cv2.CascadeClassifier(base + "haarcascade_profileface.xml")
@@ -43,6 +50,7 @@ class FaceDetector:
             raise RuntimeError("Could not load OpenCV profile-face cascade")
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
+        cv2 = self._cv2
         h, w = frame.shape[:2]
         scale = min(1.0, self.cfg.detect_max_width / float(w))
         small = cv2.resize(frame, None, fx=scale, fy=scale) if scale < 1.0 else frame
