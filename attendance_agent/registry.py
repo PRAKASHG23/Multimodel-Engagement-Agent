@@ -457,6 +457,7 @@ def run_camera_attendance(
     required_presence_seconds: float = 30,
     confidence_threshold: float = _DEFAULT_CONFIDENCE,
     progress_callback: Callable[[float, float], None] | None = None,
+    frame_callback: Callable[[np.ndarray], None] | None = None,
 ) -> list[dict]:
     """Run timed recognition using the system default camera.
 
@@ -506,6 +507,8 @@ def run_camera_attendance(
             previous_sample = now
             next_sample = now + period
             elapsed = now - start
+            if frame_callback is not None:
+                frame_callback(frame)
             seen_this_frame = {
                 student_id
                 for student_id, _ in registry.recognize(frame, recognizer, confidence_threshold)

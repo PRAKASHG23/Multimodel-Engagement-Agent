@@ -12,6 +12,8 @@ sounddevice>=0.4
 
 # --- Data processing / analytics ---
 pandas>=2.0,<3
+# Keep Streamlit's Arrow integration compatible with the NumPy 1.x range above.
+pyarrow>=14,<19
 
 # --- Optional dashboard ---
 streamlit>=1.66,<2

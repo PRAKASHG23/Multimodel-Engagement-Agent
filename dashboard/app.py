@@ -470,19 +470,10 @@ if current_page == "live_attendance":
     )
     with st.container(border=True):
         st.header("Session settings")
-        live_camera_permission = st.camera_input(
-            "Allow camera access for live attendance",
-            key="live_camera_permission",
-            help=(
-                "Select Take Photo and allow camera access when your browser asks. "
-                "The photo is used only to request permission and is not saved."
-            ),
+        st.info(
+            "Start the session to open the system camera. The live preview will remain visible "
+            "until the attendance session ends. Allow camera access if your operating system asks."
         )
-        if live_camera_permission is None:
-            st.caption(
-                "Select **Take Photo** above and allow camera access before starting the "
-                "live attendance session."
-            )
         duration_minutes = st.number_input(
             "Session duration (minutes)", min_value=1, max_value=240, value=45, step=1
         )
@@ -496,7 +487,7 @@ if current_page == "live_attendance":
             max_value=100,
             value=60,
         )
-        if live_camera_permission is not None and st.button(
+        if st.button(
             "Start camera attendance",
             type="primary",
             icon=":material/videocam:",
@@ -505,6 +496,7 @@ if current_page == "live_attendance":
                 st.error("Register at least one student before starting attendance.")
             else:
                 progress = st.progress(0.0, text="Preparing local face recognizer…")
+                camera_preview = st.empty()
                 try:
                     records = run_camera_attendance(
                         registry,
@@ -513,6 +505,9 @@ if current_page == "live_attendance":
                         confidence_threshold=float(confidence_threshold),
                         progress_callback=lambda fraction, elapsed: progress.progress(
                             fraction, text=f"Attendance running: {elapsed:.0f}s elapsed"
+                        ),
+                        frame_callback=lambda frame: camera_preview.image(
+                            frame, channels="BGR", caption="Live attendance camera"
                         ),
                     )
                 except (RuntimeError, ValueError) as error:
