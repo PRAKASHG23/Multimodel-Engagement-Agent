@@ -110,8 +110,9 @@ confirmation is required before saving. The original photo and normalized face t
 in the local SQLite database at `output/student_registry.sqlite3`.
 
 Open **Live face attendance**, set the class duration, minimum recognized presence time,
-and face-match confidence limit, then start a session. The app opens the system default camera
-and the operating system may ask for camera permission. The camera is sampled at the configured
+and face-match confidence limit. Select **Take Photo** in the live camera control and allow
+camera access when prompted, then start the session. The photo only requests permission and is
+not saved; the app then opens the system default camera. The camera is sampled at the configured
 processing rate; only recognized sample intervals count toward each student's cumulative presence.
 At the end of the timed session, every registered student receives a saved `present` or `absent`
 record, with recognized duration and first/last-seen times. Lower LBPH confidence values are stricter;

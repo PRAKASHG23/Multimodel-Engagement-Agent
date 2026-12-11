@@ -470,10 +470,19 @@ if current_page == "live_attendance":
     )
     with st.container(border=True):
         st.header("Session settings")
-        st.info(
-            "When you start the session, this app will open the system camera. "
-            "Allow camera access in the permission dialog if your operating system asks."
+        live_camera_permission = st.camera_input(
+            "Allow camera access for live attendance",
+            key="live_camera_permission",
+            help=(
+                "Select Take Photo and allow camera access when your browser asks. "
+                "The photo is used only to request permission and is not saved."
+            ),
         )
+        if live_camera_permission is None:
+            st.caption(
+                "Select **Take Photo** above and allow camera access before starting the "
+                "live attendance session."
+            )
         duration_minutes = st.number_input(
             "Session duration (minutes)", min_value=1, max_value=240, value=45, step=1
         )
@@ -487,7 +496,7 @@ if current_page == "live_attendance":
             max_value=100,
             value=60,
         )
-        if st.button(
+        if live_camera_permission is not None and st.button(
             "Start camera attendance",
             type="primary",
             icon=":material/videocam:",
