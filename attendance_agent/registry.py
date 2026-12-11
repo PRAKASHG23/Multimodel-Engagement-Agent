@@ -458,7 +458,11 @@ def run_camera_attendance(
     confidence_threshold: float = _DEFAULT_CONFIDENCE,
     progress_callback: Callable[[float, float], None] | None = None,
 ) -> list[dict]:
-    """Run timed local-camera recognition and persist one attendance record per student."""
+    """Run timed recognition using the system default camera.
+
+    Opening the camera here lets the operating system show its camera-access
+    permission prompt when access has not yet been granted.
+    """
     if duration_seconds <= 0:
         raise ValueError("Session duration must be greater than zero.")
     if required_presence_seconds <= 0:
@@ -470,7 +474,10 @@ def run_camera_attendance(
     camera = cv2.VideoCapture(camera_index)
     if not camera.isOpened():
         camera.release()
-        raise RuntimeError(f"Could not open camera {camera_index}. Check the camera index and permissions.")
+        raise RuntimeError(
+            "Could not open the system camera. Allow this app camera access in "
+            "your operating system privacy settings, then try again."
+        )
 
     started_at = datetime.now()
     start = time.monotonic()

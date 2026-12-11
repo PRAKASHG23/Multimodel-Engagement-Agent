@@ -470,9 +470,7 @@ if current_page == "live_attendance":
     )
     with st.container(border=True):
         st.header("Session settings")
-        camera_col, duration_col = st.columns(2)
-        camera_index = camera_col.number_input("Camera index", min_value=0, step=1, value=0)
-        duration_minutes = duration_col.number_input(
+        duration_minutes = st.number_input(
             "Session duration (minutes)", min_value=1, max_value=240, value=45, step=1
         )
         presence_col, threshold_col = st.columns(2)
@@ -497,7 +495,6 @@ if current_page == "live_attendance":
                 try:
                     records = run_camera_attendance(
                         registry,
-                        camera_index=int(camera_index),
                         duration_seconds=float(duration_minutes * 60),
                         required_presence_seconds=float(required_seconds),
                         confidence_threshold=float(confidence_threshold),
