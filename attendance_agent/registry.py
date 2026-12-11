@@ -470,7 +470,6 @@ def run_camera_attendance(
     if not 0 <= confidence_threshold <= 100:
         raise ValueError("Recognition threshold must be between 0 and 100.")
     cv2 = _load_cv2()
-    recognizer = registry.train_recognizer()
     camera = cv2.VideoCapture(camera_index)
     if not camera.isOpened():
         camera.release()
@@ -478,6 +477,11 @@ def run_camera_attendance(
             "Could not open the system camera. Allow this app camera access in "
             "your operating system privacy settings, then try again."
         )
+    try:
+        recognizer = registry.train_recognizer()
+    except Exception:
+        camera.release()
+        raise
 
     started_at = datetime.now()
     start = time.monotonic()

@@ -470,6 +470,10 @@ if current_page == "live_attendance":
     )
     with st.container(border=True):
         st.header("Session settings")
+        st.info(
+            "When you start the session, this app will open the system camera. "
+            "Allow camera access in the permission dialog if your operating system asks."
+        )
         duration_minutes = st.number_input(
             "Session duration (minutes)", min_value=1, max_value=240, value=45, step=1
         )
