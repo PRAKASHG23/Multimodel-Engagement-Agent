@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 from pathlib import Path
 
 import pandas as pd
@@ -18,6 +19,180 @@ from attendance_agent.demo import build_demo  # noqa: E402
 from attendance_agent.pipeline import SessionPipeline  # noqa: E402
 from attendance_agent.registry import StudentRegistry, run_camera_attendance  # noqa: E402
 from dashboard.chat_ui import render_chat_page  # noqa: E402
+
+
+def _update_live_state(state: dict, **updates) -> None:
+    with state["lock"]:
+        state.update(updates)
+
+
+def _run_live_attendance(state: dict, registry: StudentRegistry, duration: float,
+                         required_seconds: float, confidence_threshold: float,
+                         students: dict[int, dict]) -> None:
+    student_names = {student_id: data["name"] for student_id, data in students.items()}
+
+    def on_frame(frame) -> None:
+        _update_live_state(state, frame=frame.copy())
+
+    def on_progress(fraction: float, elapsed: float) -> None:
+        _update_live_state(state, fraction=fraction, elapsed=elapsed)
+
+    def on_recognition(student_ids: set[int]) -> None:
+        with state["lock"]:
+            new_candidates = student_ids - state["candidate_ids"]
+            state["candidate_ids"].update(student_ids)
+            state["announcements"].extend(
+                student_names[student_id]
+                for student_id in sorted(new_candidates)
+                if student_id in student_names
+            )
+
+    def resolve_identities(candidate_ids: set[int]) -> set[int]:
+        with state["lock"]:
+            return {
+                state["confirmed_mapping"][candidate_id]
+                for candidate_id in candidate_ids
+                if candidate_id in state["confirmed_mapping"]
+            }
+
+    def on_attendance(presence: dict[int, float]) -> None:
+        _update_live_state(state, presence=presence)
+
+    def on_detection(count: int) -> None:
+        _update_live_state(state, detected_people=count)
+
+    def verified_ids() -> set[int]:
+        with state["lock"]:
+            return set(state["confirmed_mapping"].values())
+
+    try:
+        records = run_camera_attendance(
+            registry,
+            duration_seconds=duration,
+            required_presence_seconds=required_seconds,
+            confidence_threshold=confidence_threshold,
+            progress_callback=on_progress,
+            frame_callback=on_frame,
+            stop_event=state["stop_event"],
+            recognition_callback=on_recognition,
+            identity_resolver=resolve_identities,
+            attendance_callback=on_attendance,
+            detection_callback=on_detection,
+            verified_ids_callback=verified_ids,
+        )
+        _update_live_state(state, records=records)
+    except Exception as error:
+        _update_live_state(state, error=error)
+    finally:
+        _update_live_state(state, done=True)
+
+
+@st.fragment(run_every=0.25)
+def _render_active_live_session() -> None:
+    state = st.session_state.get("live_attendance_state")
+    if state is None:
+        return
+    with state["lock"]:
+        frame = state.get("frame")
+        fraction = state.get("fraction", 0.0)
+        elapsed = state.get("elapsed", 0.0)
+        done = state.get("done", False)
+        stop_requested = state["stop_event"].is_set()
+        announcements = list(state["announcements"])
+        state["announcements"].clear()
+        candidates = set(state["candidate_ids"])
+        confirmed_mapping = dict(state["confirmed_mapping"])
+        students = dict(state["students"])
+        presence = dict(state["presence"])
+        required_seconds = state["required_seconds"]
+        detected_people = state["detected_people"]
+
+    if done:
+        st.rerun(scope="app")
+
+    for name in announcements:
+        st.toast(f"Identity candidate: {name}. Administrator confirmation required.", icon="⚠️")
+
+    if frame is not None:
+        st.image(frame, channels="BGR", caption="Live attendance camera")
+    st.progress(
+        fraction,
+        text=("Stopping attendance…" if stop_requested
+               else f"Attendance running: {elapsed:.0f}s elapsed"),
+    )
+    st.metric("Detected people", detected_people)
+
+    if candidates:
+        st.subheader("Identity verification")
+        st.caption(
+            "Camera recognition produces candidates only. Attendance time is credited "
+            "after an administrator confirms or corrects each identity."
+        )
+        student_ids = sorted(students)
+        for candidate_id in sorted(candidates):
+            if candidate_id in confirmed_mapping:
+                actual_id = confirmed_mapping[candidate_id]
+                st.success(
+                    f"Verified: {students[actual_id]['name']} "
+                    f"(ID {students[actual_id]['enrollment_number']})"
+                )
+                continue
+            candidate = students.get(candidate_id)
+            candidate_label = (
+                f"{candidate['name']} (ID {candidate['enrollment_number']})"
+                if candidate else "Unknown"
+            )
+            st.warning(f"Unverified identity candidate: {candidate_label}")
+            available = [
+                student_id for student_id in student_ids
+                if student_id not in confirmed_mapping.values()
+            ]
+            options = [0] + available
+            selected = st.selectbox(
+                "Confirm or correct this identity",
+                options,
+                format_func=lambda student_id: (
+                    "Select a verified student"
+                    if student_id == 0 else
+                    f"{students[student_id]['name']} "
+                    f"(ID {students[student_id]['enrollment_number']})"
+                ),
+                key=f"identity_correction_{candidate_id}",
+            )
+            if st.button(
+                "Confirm identity",
+                key=f"confirm_identity_{candidate_id}",
+                disabled=selected == 0,
+            ):
+                with state["lock"]:
+                    state["confirmed_mapping"][candidate_id] = selected
+                st.toast(f"Verified: {students[selected]['name']}", icon="✅")
+                st.rerun(scope="fragment")
+
+    if students:
+        rows = []
+        for student_id, student in students.items():
+            seconds = round(presence.get(student_id, 0.0), 1)
+            verified = student_id in confirmed_mapping.values()
+            rows.append({
+                "student_id": student["enrollment_number"],
+                "student_name": student["name"],
+                "verification": "Verified" if verified else "Unverified",
+                "attendance_seconds": seconds,
+                "progress": round(min(seconds / required_seconds, 1.0) * 100, 1),
+                "status": "Present" if verified and seconds >= required_seconds else "Pending",
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    if not done:
+        if st.button(
+            "Stop Attendance",
+            type="primary",
+            icon=":material/stop_circle:",
+            disabled=stop_requested,
+            key="stop_attendance",
+        ):
+            state["stop_event"].set()
+            st.rerun(scope="fragment")
 
 st.set_page_config(page_title="EngageAgent | Attendance & Engagement", layout="wide")
 stylesheet = Path(__file__).with_name("styles.css").read_text(encoding="utf-8")
@@ -487,7 +662,24 @@ if current_page == "live_attendance":
             max_value=100,
             value=60,
         )
-        if st.button(
+        live_state = st.session_state.get("live_attendance_state")
+        if live_state is not None and not live_state.get("done", False):
+            _render_active_live_session()
+        elif live_state is not None and live_state.get("done", False):
+            if live_state.get("error") is not None:
+                st.error(str(live_state["error"]))
+            else:
+                by_id = {student["id"]: student for student in registered}
+                report = pd.DataFrame([
+                    {**by_id[row["student_id"]], **row}
+                    for row in live_state.get("records", [])
+                ])
+                st.success("Attendance session completed and saved to the local database.")
+                st.dataframe(report, hide_index=True, width="stretch")
+            if st.button("Start another attendance session", key="new_attendance_session"):
+                del st.session_state["live_attendance_state"]
+                st.rerun()
+        elif st.button(
             "Start camera attendance",
             type="primary",
             icon=":material/videocam:",
@@ -495,32 +687,43 @@ if current_page == "live_attendance":
             if not registered:
                 st.error("Register at least one student before starting attendance.")
             else:
-                progress = st.progress(0.0, text="Preparing local face recognizer…")
-                camera_preview = st.empty()
-                try:
-                    records = run_camera_attendance(
+                state = {
+                    "lock": threading.Lock(),
+                    "stop_event": threading.Event(),
+                    "frame": None,
+                    "fraction": 0.0,
+                    "elapsed": 0.0,
+                    "done": False,
+                    "records": [],
+                    "error": None,
+                    "recognized_ids": set(),
+                    "announcements": [],
+                    "candidate_ids": set(),
+                    "confirmed_mapping": {},
+                    "students": {
+                        int(student["id"]): student for student in registered
+                    },
+                    "presence": {},
+                    "required_seconds": float(required_seconds),
+                    "detected_people": 0,
+                }
+                worker = threading.Thread(
+                    target=_run_live_attendance,
+                    args=(
+                        state,
                         registry,
-                        duration_seconds=float(duration_minutes * 60),
-                        required_presence_seconds=float(required_seconds),
-                        confidence_threshold=float(confidence_threshold),
-                        progress_callback=lambda fraction, elapsed: progress.progress(
-                            fraction, text=f"Attendance running: {elapsed:.0f}s elapsed"
-                        ),
-                        frame_callback=lambda frame: camera_preview.image(
-                            frame, channels="BGR", caption="Live attendance camera"
-                        ),
-                    )
-                except (RuntimeError, ValueError) as error:
-                    progress.empty()
-                    st.error(str(error))
-                else:
-                    progress.progress(1.0, text="Attendance session saved.")
-                    by_id = {student["id"]: student for student in registered}
-                    report = pd.DataFrame([
-                        {**by_id[row["student_id"]], **row} for row in records
-                    ])
-                    st.success("Attendance session completed and saved to the local database.")
-                    st.dataframe(report, hide_index=True, width="stretch")
+                        float(duration_minutes * 60),
+                        float(required_seconds),
+                        float(confidence_threshold),
+                        {int(student["id"]): student for student in registered},
+                    ),
+                    daemon=True,
+                    name="live-attendance-camera",
+                )
+                state["worker"] = worker
+                st.session_state["live_attendance_state"] = state
+                worker.start()
+                st.rerun()
 
     try:
         with st.spinner("Loading recent attendance…"):

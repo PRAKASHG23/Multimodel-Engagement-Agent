@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+from threading import Event
 import time
 from typing import Callable, Iterator
 
@@ -118,6 +119,8 @@ class StudentRegistry:
                     first_seen TEXT,
                     last_seen TEXT,
                     status TEXT NOT NULL CHECK(status IN ('present', 'absent')),
+                    verification_status TEXT NOT NULL DEFAULT 'unverified'
+                        CHECK(verification_status IN ('verified', 'unverified')),
                     PRIMARY KEY (session_id, student_id)
                 );
                 CREATE TABLE IF NOT EXISTS student_accounts (
@@ -135,6 +138,16 @@ class StudentRegistry:
                     created_at TEXT NOT NULL
                 );
             """)
+            columns = {
+                row["name"] for row in connection.execute(
+                    "PRAGMA table_info(attendance_records)"
+                ).fetchall()
+            }
+            if "verification_status" not in columns:
+                connection.execute(
+                    "ALTER TABLE attendance_records ADD COLUMN "
+                    "verification_status TEXT NOT NULL DEFAULT 'unverified'"
+                )
 
     def _frontal_cascade(self):
         if self._frontal is None:
@@ -257,6 +270,7 @@ class StudentRegistry:
         with self._connection() as connection:
             rows = connection.execute(
                 """SELECT r.presence_seconds, r.first_seen, r.last_seen, r.status,
+                          r.verification_status,
                           a.started_at AS session_started_at, a.ended_at AS session_ended_at
                    FROM attendance_records r
                    JOIN attendance_sessions a ON a.id = r.session_id
@@ -369,7 +383,8 @@ class StudentRegistry:
         recognizer.train(faces, np.asarray([int(row["id"]) for row in rows], dtype=np.int32))
         return recognizer
 
-    def recognize(self, frame: np.ndarray, recognizer, confidence_threshold: float):
+    def recognize(self, frame: np.ndarray, recognizer, confidence_threshold: float,
+                  detection_callback: Callable[[int], None] | None = None):
         cv2 = _load_cv2()
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         gray = cv2.equalizeHist(gray)
@@ -377,6 +392,8 @@ class StudentRegistry:
             gray, scaleFactor=1.1, minNeighbors=5,
             minSize=(self.cfg.min_face_size, self.cfg.min_face_size),
         )
+        if detection_callback is not None:
+            detection_callback(len(faces))
         matches = []
         for x, y, width, height in faces:
             face = cv2.resize(
@@ -396,6 +413,7 @@ class StudentRegistry:
         presence: dict[int, float],
         first_seen: dict[int, float],
         last_seen: dict[int, float],
+        verified_student_ids: set[int] | None = None,
     ) -> list[dict]:
         if required_presence_seconds <= 0:
             raise ValueError("Required attendance duration must be greater than zero.")
@@ -424,15 +442,26 @@ class StudentRegistry:
                     if first is not None else None,
                     "last_seen": (started_at + timedelta(seconds=last)).isoformat(timespec="seconds")
                     if last is not None else None,
-                    "status": "present" if seconds >= required_presence_seconds else "absent",
+                    "verification_status": (
+                        "verified" if verified_student_ids is None
+                        or student_id in verified_student_ids else "unverified"
+                    ),
+                    "status": (
+                        "present" if seconds >= required_presence_seconds else "absent"
+                    ) if verified_student_ids is None else (
+                        "present"
+                        if student_id in verified_student_ids
+                        and seconds >= required_presence_seconds else "absent"
+                    ),
                 }
                 records.append(record)
                 connection.execute(
                     """INSERT INTO attendance_records
-                       (session_id, student_id, presence_seconds, first_seen, last_seen, status)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
+                       (session_id, student_id, presence_seconds, first_seen, last_seen,
+                        status, verification_status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
                     (session_id, student_id, seconds, record["first_seen"], record["last_seen"],
-                     record["status"]),
+                     record["status"], record["verification_status"]),
                 )
         return records
 
@@ -440,7 +469,8 @@ class StudentRegistry:
         with self._connection() as connection:
             rows = connection.execute(
                 """SELECT s.name, s.institution, s.enrollment_number, r.presence_seconds,
-                          r.first_seen, r.last_seen, r.status, a.started_at AS session_started_at
+                          r.first_seen, r.last_seen, r.status, r.verification_status,
+                          a.started_at AS session_started_at
                    FROM attendance_records r
                    JOIN students s ON s.id = r.student_id
                    JOIN attendance_sessions a ON a.id = r.session_id
@@ -458,6 +488,12 @@ def run_camera_attendance(
     confidence_threshold: float = _DEFAULT_CONFIDENCE,
     progress_callback: Callable[[float, float], None] | None = None,
     frame_callback: Callable[[np.ndarray], None] | None = None,
+    stop_event: Event | None = None,
+    recognition_callback: Callable[[set[int]], None] | None = None,
+    identity_resolver: Callable[[set[int]], set[int]] | None = None,
+    attendance_callback: Callable[[dict[int, float]], None] | None = None,
+    detection_callback: Callable[[int], None] | None = None,
+    verified_ids_callback: Callable[[], set[int]] | None = None,
 ) -> list[dict]:
     """Run timed recognition using the system default camera.
 
@@ -495,11 +531,13 @@ def run_camera_attendance(
     try:
         while True:
             elapsed = time.monotonic() - start
-            if elapsed >= duration_seconds:
+            if elapsed >= duration_seconds or (stop_event is not None and stop_event.is_set()):
                 break
             ok, frame = camera.read()
             if not ok:
                 raise RuntimeError("Camera stopped returning frames; attendance was not saved.")
+            if stop_event is not None and stop_event.is_set():
+                break
             now = time.monotonic()
             if now < next_sample:
                 continue
@@ -509,20 +547,35 @@ def run_camera_attendance(
             elapsed = now - start
             if frame_callback is not None:
                 frame_callback(frame)
-            seen_this_frame = {
+            candidate_ids = {
                 student_id
-                for student_id, _ in registry.recognize(frame, recognizer, confidence_threshold)
+                for student_id, _ in registry.recognize(
+                    frame, recognizer, confidence_threshold, detection_callback
+                )
             }
+            if recognition_callback is not None and candidate_ids:
+                recognition_callback(candidate_ids)
+            seen_this_frame = (
+                identity_resolver(candidate_ids)
+                if identity_resolver is not None
+                else candidate_ids
+            )
             for student_id in seen_this_frame:
                 presence[student_id] = presence.get(student_id, 0.0) + interval
                 first_seen.setdefault(student_id, elapsed)
                 last_seen[student_id] = elapsed
+            if attendance_callback is not None:
+                attendance_callback(dict(presence))
             if progress_callback is not None:
                 progress_callback(min(elapsed / duration_seconds, 1.0), elapsed)
     finally:
         camera.release()
 
     ended_at = datetime.now()
+    verified_student_ids = (
+        verified_ids_callback() if verified_ids_callback is not None else None
+    )
     return registry.save_attendance_session(
-        started_at, ended_at, required_presence_seconds, presence, first_seen, last_seen
+        started_at, ended_at, required_presence_seconds, presence, first_seen, last_seen,
+        verified_student_ids=verified_student_ids,
     )

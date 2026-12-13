@@ -64,6 +64,28 @@ def test_attendance_session_saves_present_and_absent_students(registry):
     assert history[1]["first_seen"] == "2026-10-19T10:00:01"
 
 
+def test_unverified_student_cannot_be_marked_present(registry):
+    verified_id = add_student(registry, "ENR-001", "Verified Student")
+    unverified_id = add_student(registry, "ENR-002", "Unverified Student")
+    started = datetime(2026, 10, 19, 10, 0)
+
+    records = registry.save_attendance_session(
+        started,
+        started + timedelta(minutes=1),
+        required_presence_seconds=30,
+        presence={verified_id: 45, unverified_id: 45},
+        first_seen={verified_id: 1, unverified_id: 1},
+        last_seen={verified_id: 45, unverified_id: 45},
+        verified_student_ids={verified_id},
+    )
+
+    by_id = {record["student_id"]: record for record in records}
+    assert by_id[verified_id]["status"] == "present"
+    assert by_id[verified_id]["verification_status"] == "verified"
+    assert by_id[unverified_id]["status"] == "absent"
+    assert by_id[unverified_id]["verification_status"] == "unverified"
+
+
 def test_registration_rejects_incomplete_details(registry):
     with pytest.raises(ValueError, match="required"):
         registry.register_student("", "Example College", "ENR-001", b"photo")
