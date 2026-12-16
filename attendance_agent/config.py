@@ -58,17 +58,56 @@ class Config:
     dip_threshold: float = 40.0
 
     # ------------------------------------------------------------------
+    def __post_init__(self):
+        self.validate()
+
+    def validate(self):
+        import math
+        def number(value):
+            return type(value) in (float, int) and math.isfinite(value)
+
+        for field_info in fields(self):
+            key = field_info.name
+            value = getattr(self, key)
+            if key.startswith("weights_"):
+                expected = {"presence", "attention", "activity"}
+                if key == "weights_with_audio":
+                    expected.add("audio")
+                if (not isinstance(value, dict) or set(value) != expected
+                        or not all(number(x) and x >= 0 for x in value.values())
+                        or not 0 < sum(value.values()) < math.inf):
+                    raise ValueError(f"Invalid scoring weights: {key}")
+            elif key == "detect_profile":
+                if type(value) is not bool:
+                    raise ValueError(key)
+            elif not number(value) or (type(field_info.default) is int and type(value) is not int):
+                raise ValueError(f"Invalid number: {key}")
+            elif key not in ("quiet_db", "noisy_db") and (value < 0 or value == 0 and key not in {
+                    "occlusion_tolerance_s", "min_window_presence", "still_speed", "track_iou_match",
+                    "low_engagement", "dip_threshold", "track_smoothing"}):
+                raise ValueError(f"Invalid threshold: {key}")
+        if not (self.quiet_db < self.noisy_db <= 0 and self.low_engagement < self.high_engagement <= 100
+                and self.dip_threshold < self.focus_threshold <= 100 and self.still_speed < self.fidget_speed
+                and max(self.min_window_presence, self.track_smoothing, self.track_iou_match,
+                        self.target_speech_ratio) <= 1 and self.process_fps <= 240
+                and 8000 <= self.sample_rate <= 192000 and self.audio_hop_ms <= self.audio_frame_ms
+                and self.min_face_size <= self.detect_max_width):
+            raise ValueError("Inconsistent signal thresholds or sampling settings")
+
     @classmethod
     def load(cls, path: str | Path | None) -> "Config":
         cfg = cls()
         if path:
             data = json.loads(Path(path).read_text())
+            if not isinstance(data, dict):
+                raise ValueError("Configuration must be a JSON object.")
             valid = {f.name for f in fields(cls)}
             unknown = set(data) - valid
             if unknown:
                 raise ValueError(f"Unknown config keys: {sorted(unknown)}")
             for k, v in data.items():
                 setattr(cfg, k, v)
+        cfg.validate()
         return cfg
 
     def to_dict(self) -> dict:

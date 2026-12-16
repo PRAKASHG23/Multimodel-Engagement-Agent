@@ -1,0 +1,35 @@
+Name                                              Stmts   Miss  Cover   Missing
+-------------------------------------------------------------------------------
+attendance_agent/__init__.py                          1      0   100%
+attendance_agent/__main__.py                          2      2     0%   1-2
+attendance_agent/access.py                           97      3    97%   48, 117, 123
+attendance_agent/admin.py                            42      8    81%   15, 19, 40, 43, 47-50
+attendance_agent/agent/__init__.py                    3      0   100%
+attendance_agent/agent/fusion.py                     32      1    97%   37
+attendance_agent/agent/scoring.py                    54      0   100%
+attendance_agent/analytics/__init__.py                3      0   100%
+attendance_agent/analytics/student_analytics.py      41      1    98%   57
+attendance_agent/analytics/suggestions.py            53      0   100%
+attendance_agent/audio/__init__.py                    3      0   100%
+attendance_agent/audio/analysis.py                   74      1    99%   28
+attendance_agent/audio/extraction.py                 85      6    93%   36, 50-51, 85, 110-111
+attendance_agent/classroom.py                       172      7    96%   56, 64-66, 85, 145, 173
+attendance_agent/config.py                           78      2    97%   82, 103
+attendance_agent/demo.py                             48      0   100%
+attendance_agent/doctor.py                           32      1    97%   39
+attendance_agent/legacy.py                           35      1    97%   14
+attendance_agent/main.py                             54      2    96%   65, 78
+attendance_agent/pipeline.py                        149     20    87%   93-94, 99, 110, 121, 125, 127, 131, 136-139, 147, 153, 169-175
+attendance_agent/registry.py                        426     19    96%   42-43, 59, 86, 91, 104, 182, 194, 213, 278, 429, 449, 487, 514, 517, 537, 540, 652, 680
+attendance_agent/storage.py                         151     11    93%   32, 55-58, 65, 71, 81, 111, 117, 165
+attendance_agent/vision/__init__.py                   5      0   100%
+attendance_agent/vision/attendance.py                23      0   100%
+attendance_agent/vision/detector.py                  58      4    93%   37-38, 48, 50
+attendance_agent/vision/features.py                  29      0   100%
+attendance_agent/vision/tracker.py                   80      1    99%   66
+dashboard/app.py                                    576    108    81%   40, 57-61, 75, 99-100, 109, 111-112, 131, 149, 151, 153, 156, 201-202, 282-284, 289-290, 293-294, 310-311, 343-344, 348-349, 353-354, 403-405, 431-432, 438-439, 456-457, 485-490, 494-495, 505-507, 594-596, 604-612, 640, 666-667, 721-723, 728, 734-741, 772-773, 778-782, 839, 845, 857, 859, 904-905, 941-952, 960-969, 974, 1017, 1019-1029, 1031-1038
+dashboard/chat_ui.py                                129     10    92%   40-46, 57, 66-68, 95, 100, 204
+dashboard/workflows.py                              127     10    92%   37, 75, 84-85, 97-98, 114, 121, 136, 143
+streamlit_app.py                                      4      0   100%
+-------------------------------------------------------------------------------
+TOTAL                                              2666    218    92%

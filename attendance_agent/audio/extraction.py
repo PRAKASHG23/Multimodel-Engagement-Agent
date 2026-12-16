@@ -31,6 +31,9 @@ def load_audio(path: str | Path, target_sr: int = 16000) -> np.ndarray | None:
     """Load a wav/flac/ogg file as a mono float32 waveform in [-1, 1]."""
     import soundfile as sf
     try:
+        meta = sf.info(str(path))
+        if meta.duration > 14400 or meta.frames * meta.channels > 250_000_000:
+            return None
         y, sr = sf.read(str(path), dtype="float32", always_2d=False)
     except Exception:
         return None
@@ -39,12 +42,17 @@ def load_audio(path: str | Path, target_sr: int = 16000) -> np.ndarray | None:
 
 def extract_audio_from_video(video_path: str | Path, target_sr: int = 16000) -> np.ndarray | None:
     """Pull the soundtrack out of a video. Returns None if there is none / no ffmpeg."""
-    if shutil.which("ffmpeg") is None:
-        return None
+    binary = shutil.which("ffmpeg")
+    if not binary:
+        try:
+            from imageio_ffmpeg import get_ffmpeg_exe
+            binary = get_ffmpeg_exe()
+        except (ImportError, RuntimeError):
+            return None
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "audio.wav"
-        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video_path),
-               "-vn", "-ac", "1", "-ar", str(target_sr), "-f", "wav", str(wav)]
+        cmd = [binary, "-y", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i", str(video_path),
+               "-t", "14400", "-vn", "-ac", "1", "-ar", str(target_sr), "-f", "wav", str(wav)]
         res = subprocess.run(cmd, capture_output=True)
         if res.returncode != 0 or not wav.exists() or wav.stat().st_size < 1000:
             return None
@@ -56,6 +64,8 @@ class LiveAudioRecorder:
 
     def __init__(self, sample_rate: int = 16000):
         self.sample_rate = sample_rate
+        self.sink = None
+        self.timing_errors = 0
         self._chunks: list[np.ndarray] = []
         self._stream = None
         self.available = False
@@ -69,17 +79,36 @@ class LiveAudioRecorder:
             self._stream.start()
             self.t0 = time.monotonic()
             self.available = True
-        except Exception as exc:  # no mic / PortAudio missing
-            print(f"[audio] live microphone unavailable ({exc}); continuing vision-only")
+        except BaseException as exc:
+            self.stop()
+            if not isinstance(exc, Exception):
+                raise
+            print("[audio] live microphone unavailable; continuing vision-only")
             self.available = False
         return self.available
 
     def _cb(self, indata, frames, t, status):
-        self._chunks.append(indata[:, 0].copy())
+        if self.sink:
+            now = time.monotonic()
+            # PortAudio ADC and currentTime share a device clock, unlike monotonic().
+            offset = (t.inputBufferAdcTime + frames / self.sample_rate - t.currentTime
+                      if t is not None and getattr(t, "inputBufferAdcTime", 0) else 0.)
+            if not -1 <= offset <= .1:
+                self.timing_errors += 1
+                self.sink(indata[:, 0].copy(), now, True)
+            else:
+                self.sink(indata[:, 0].copy(), now + offset, bool(status))
+        else:
+            self._chunks.append(indata[:, 0].copy())
 
     def stop(self) -> np.ndarray | None:
         if self._stream is not None:
-            self._stream.stop(); self._stream.close()
+            stream, self._stream = self._stream, None
+            for action in (stream.stop, stream.close):
+                try:
+                    action()
+                except Exception:
+                    self.available = False
         if not self._chunks:
             return None
         return np.concatenate(self._chunks)

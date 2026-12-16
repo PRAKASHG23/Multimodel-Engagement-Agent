@@ -4,7 +4,8 @@
 		{
 			"label": "Run attendance dashboard",
 			"type": "shell",
-			"command": "./.venv/bin/streamlit",
+			"command": "./.venv-local/bin/streamlit",
+            "windows": {"command": ".venv-local/Scripts/streamlit.exe"},
 			"args": [
 				"run",
 				"streamlit_app.py",

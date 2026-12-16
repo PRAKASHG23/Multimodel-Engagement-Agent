@@ -2,7 +2,7 @@
 
 Examples
   python -m attendance_agent --video classroom.mp4
-  python -m attendance_agent --camera 0 --max-seconds 600 --show
+  python -m attendance_agent --camera 0 --max-seconds 600
   python -m attendance_agent --demo
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", help="JSON file overriding default thresholds")
     p.add_argument("--out", default="output", help="output root directory (default: output)")
     p.add_argument("--max-seconds", type=float, help="stop after this many seconds")
-    p.add_argument("--show", action="store_true", help="show live annotated video window")
+    p.add_argument("--show", action="store_true", help="unsupported on headless builds; use Streamlit preview")
     return p
 
 
@@ -47,6 +47,9 @@ def print_report(res) -> None:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.show:
+        print("Headless installation: use the local dashboard for camera preview.")
+        return 2
     cfg = Config.load(args.config)
     pipe = SessionPipeline(cfg)
 
@@ -57,12 +60,14 @@ def main(argv=None) -> int:
     else:
         source = args.camera if args.camera is not None else args.video
         if args.video and not Path(args.video).exists():
-            print(f"Video not found: {args.video}")
+            print("Video not found. Check the input path.")
             return 2
         res = pipe.run_video(source, audio_path=args.audio, use_audio=not args.no_audio,
                              show=args.show, max_seconds=args.max_seconds)
 
-    out = pipe.save(res, Path(args.out) / f"session_{datetime.now():%Y%m%d_%H%M%S}")
+    if args.demo:
+        res.summary["source"] = "synthetic"
+    out = pipe.save(res, Path(args.out) / ("session_" + res.summary["session_id"]))
     print_report(res)
     print(f"\nResults saved to: {out}")
     print("Launch the optional dashboard with: streamlit run streamlit_app.py")

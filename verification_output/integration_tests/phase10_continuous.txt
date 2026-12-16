@@ -1,0 +1,8 @@
+Synthetic only: 2700s, 5 fps, two tracks, 20ms 440Hz tone blocks, sample rate 16000
+start MiB 174.703125
+elapsed simulated seconds 900 peak MiB 244.421875
+elapsed simulated seconds 1800 peak MiB 263.03125
+elapsed simulated seconds 2700 peak MiB 263.25
+windows 270 max buffered blocks 500 final peak MiB 263.296875 wall seconds 2.508
+{'missing_audio_blocks': 0, 'late_blocks': 0, 'buffer_overruns': 0, 'discontinuities': 0, 'max_clock_gap_s': 0, 'missing_audio_windows': 0, 'video_gaps': 0}
+PASS: synthetic buffers drained and all windows covered

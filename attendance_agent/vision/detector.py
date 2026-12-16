@@ -51,6 +51,8 @@ class FaceDetector:
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
         cv2 = self._cv2
+        if not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size or frame.dtype != np.uint8:
+            raise ValueError("Expected a non-empty 8-bit BGR video frame.")
         h, w = frame.shape[:2]
         scale = min(1.0, self.cfg.detect_max_width / float(w))
         small = cv2.resize(frame, None, fx=scale, fy=scale) if scale < 1.0 else frame
@@ -60,7 +62,9 @@ class FaceDetector:
         found: list[Detection] = []
 
         for (x, y, fw, fh) in self.frontal.detectMultiScale(gray, 1.1, 5, minSize=(m, m)):
-            found.append(Detection((int(x), int(y), int(fw), int(fh)), "frontal"))
+            box = (int(x), int(y), int(fw), int(fh))
+            if all(_iou(box, d.bbox) < 0.7 for d in found):
+                found.append(Detection(box, "frontal"))
 
         if self.cfg.detect_profile:
             sw = gray.shape[1]

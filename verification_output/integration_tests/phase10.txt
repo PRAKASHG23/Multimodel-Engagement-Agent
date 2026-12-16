@@ -1,0 +1,51 @@
+Python 3.12.10
+No broken requirements found.
+cv2 4.10.0
+numpy 1.26.4
+pandas 2.3.3
+pyarrow 18.1.0
+scipy 1.17.1
+streamlit 1.68.0
+PortAudio: PortAudio V19.7.0-devel, revision unknown
+FFmpeg: PATH
+No broken requirements found.
+cv2 4.10.0
+numpy 1.26.4
+pandas 2.3.3
+pyarrow 18.1.0
+scipy 1.17.1
+streamlit 1.68.0
+PortAudio: PortAudio V19.7.0-devel, revision unknown
+FFmpeg: PATH
+interpreter .venv-local/bin/python
+[('opencv-contrib-python-headless', '4.10.0.84')] LBPH OK; SQLite 3.49.1
+ffmpeg version 9.0 Copyright (c) 2000-2026 the FFmpeg developers
+Counter({'PASS': 178, 'BLOCKED': 8, 'PARTIAL': 6, 'NOT APPLICABLE': 4, 'MISSING': 3})
+No broken requirements found.
+cv2 4.10.0
+numpy 1.26.4
+pandas 2.3.3
+pyarrow 18.1.0
+scipy 1.17.1
+streamlit 1.68.0
+PortAudio: PortAudio V19.7.0-devel, revision unknown
+FFmpeg: PATH
+outside checkout launch check passed
+{"simulated_seconds": 2700, "elapsed_s": 0.703, "windows": 270, "peak_window_observations": 100, "start_peak_MiB": 174.03, "capture_peak_MiB": 225.22, "final_peak_MiB": 226.0, "missing_audio_blocks": 247, "late_blocks": 0, "buffer_overruns": 0, "discontinuities": 22, "max_clock_gap_s": 110.0, "missing_audio_windows": 247, "video_gaps": 11}
+{"simulated_seconds": 14400, "elapsed_s": 3.539, "windows": 1440, "peak_window_observations": 100, "start_peak_MiB": 176.22, "capture_peak_MiB": 237.25, "final_peak_MiB": 241.84, "missing_audio_blocks": 1320, "late_blocks": 0, "buffer_overruns": 0, "discontinuities": 119, "max_clock_gap_s": 110.0, "missing_audio_windows": 1320, "video_gaps": 60}
+[PASS] Attendance uses cumulative presence, not one frame  ->  [('P1', 1.0, 'absent'), ('P2', 40.0, 'present')]
+[PASS] Tracking survives a brief occlusion (single ID)  ->  ids={1}
+[PASS] Audio windows classified silent / speech / noisy  ->  ['silent', 'normal_discussion', 'noisy']
+[PASS] Engaged score > disengaged score, with reasons  ->  96.9 vs 23.0; ['often looking away from the front', 'very little movement', 'noisy room', 'little spoken interaction']
+[PASS] Falls back to vision-only when audio is missing
+[PASS] Teaching suggestions generated from trends  ->  ['attention_drop', 'engagement_peak', 'high_noise', 'sustained_low_engagement']
+[PASS] Demo session: 5 detected, 4 present, brief visitor (P4) absent  ->  {'P1': 'present', 'P2': 'present', 'P3': 'present', 'P4': 'absent', 'P5': 'present'}
+[PASS] All output files written
+[PASS] Student analytics contain no rankings/leaderboard
+[PASS] No network code in the package
+
+10/10 checks passed
+........................................................................ [ 62%]
+............................................                             [100%]
+116 passed in 30.65s
+TOTAL                                              2666    226    92%
