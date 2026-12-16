@@ -44,7 +44,21 @@ class AudioAnalyzer:
         if y is None or len(y) < self.cfg.sample_rate * 0.5:
             return None
         cfg = self.cfg
-        times, db, zcr, flux = self._frame_features(y)
+        if duration > 14400:
+            raise ValueError("Split recordings longer than four hours.")
+        # Limit FFT workspaces even when a full recording is supplied.
+        if len(y) > cfg.sample_rate * 60:
+            size = cfg.sample_rate * 30
+            hop = int(cfg.sample_rate * cfg.audio_hop_ms / 1000)
+            size -= size % hop
+            overlap = int(cfg.sample_rate * cfg.audio_frame_ms / 1000) - hop
+            parts = []
+            for start in range(0, len(y), size):
+                values = self._frame_features(y[start:start+size+overlap])
+                parts.append((values[0] + start / cfg.sample_rate, *values[1:]))
+            times, db, zcr, flux = (np.concatenate(x) for x in zip(*parts))
+        else:
+            times, db, zcr, flux = self._frame_features(y)
         floor = float(np.percentile(db, 10))                 # adaptive session noise floor
         speech = (db > floor + cfg.speech_margin_db) & (zcr > 0.01) & (zcr < 0.45)
 
@@ -57,7 +71,7 @@ class AudioAnalyzer:
             if m.sum() < 5:      # missing audio segment
                 rows.append({"window": w, "t_start": t0, "t_end": min(t1, duration),
                              "noise_db": np.nan, "speech_ratio": np.nan,
-                             "amplitude_var_db": np.nan, "audio_activity": "no_audio"})
+                             "spectral_flux": np.nan, "amplitude_var_db": np.nan, "audio_activity": "no_audio"})
                 continue
             sp = speech[m]
             non_speech_db = db[m][~sp]
@@ -67,6 +81,7 @@ class AudioAnalyzer:
                 "window": w, "t_start": t0, "t_end": min(t1, duration),
                 "noise_db": round(ambient, 1),
                 "speech_ratio": round(ratio, 3),
+                "spectral_flux": round(float(np.median(flux[m])), 5),
                 "amplitude_var_db": round(float(db[m].std()), 2),
                 "audio_activity": self._label(ambient, ratio),
             })

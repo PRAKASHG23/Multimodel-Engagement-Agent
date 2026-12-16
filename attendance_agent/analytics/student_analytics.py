@@ -43,13 +43,13 @@ def generate_student_analytics(attendance: list[dict], participant_scores: pd.Da
             half = len(scores) // 2
             first, second = sum(scores[:half]) / half, sum(scores[half:]) / (len(scores) - half)
             if second - first >= 10:
-                notes.append("Your focus built up over the session.")
+                notes.append("The observed activity signal increased over the session.")
             elif first - second >= 10:
-                notes.append("Your focus faded towards the end of the session.")
+                notes.append("The observed activity signal decreased towards the end of the session.")
         if consistency >= 80:
-            notes.append("Your engagement was steady throughout.")
+            notes.append("The activity signal was steady throughout.")
         if len(focus):
-            notes.append(f"Strongest focus around {_fmt(focus['t_start'].iloc[0])}.")
+            notes.append(f"High observed activity around {_fmt(focus['t_start'].iloc[0])}.")
         if len(dips):
             notes.append(f"A dip in activity around {_fmt(dips['t_start'].iloc[0])}; "
                          "this can be normal after long stretches of concentration.")

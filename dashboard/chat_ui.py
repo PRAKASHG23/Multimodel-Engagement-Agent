@@ -50,8 +50,8 @@ def _preview_response(
         detected = summary.get("participants_detected")
         if isinstance(present, int) and isinstance(detected, int):
             return (
-                f"{present} of {detected} detected participants met the cumulative presence "
-                "threshold for this session. Please review attendance records before using "
+                f"{present} of {detected} anonymous tracks met the cumulative presence "
+                "threshold for this session. These are not verified named records; do not use "
                 "them officially."
             )
         return "Attendance totals are not available for the selected session."

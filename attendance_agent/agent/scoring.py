@@ -53,8 +53,9 @@ class EngagementScorer:
             weights = c.weights_with_audio
         else:
             weights = c.weights_visual_only
+        c.validate()
         total = sum(weights.values())
-        score = 100 * sum(weights[k] * comp[k] for k in weights) / total
+        score = 100 * _clamp(sum(weights[k] * comp[k] for k in weights) / total)
 
         reasons = []
         if comp["attention"] < 0.5:

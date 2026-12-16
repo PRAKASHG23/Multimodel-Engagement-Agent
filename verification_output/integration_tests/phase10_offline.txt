@@ -1,0 +1,10 @@
+........................................................................ [ 71%]
+.............................                                            [100%]
+101 passed, 2 deselected in 18.60s
+
+macOS process test, temporary data root, no system firewall changes:
+sandbox-exec -p '(version 1) (allow default) (deny network*)' "$PWD/.venv-local/bin/python" -m pytest -q --tb=short tests/test_dashboard_auth.py tests/test_pipeline.py tests/test_classroom.py tests/test_registry.py tests/test_safety.py tests/test_hardening.py -k 'not accelerated_session'
+Two existing accelerated cases excluded from this targeted run only; both included in full regression.
+
+Separate browser observation: fresh local Streamlit bootstrap on 127.0.0.1:18767; non-loopback HTTP(S) routes blocked by Playwright before navigation. Instructor initialization gate rendered. External route attempts observed: 0. Resource Timing origins: http://127.0.0.1:18767 only. Computed font stack: DM Sans, Segoe UI, system-ui, sans-serif. No guarantee of a locally installed primary font. Server stopped.
+Only bootstrap was observed in the browser; authenticated views used AppTest. No native driver or machine-wide isolation claim.

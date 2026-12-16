@@ -76,7 +76,7 @@ def test_student_analytics_no_ranking_fields():
                        "engagement": [30, 35, 70, 80, 85, 90]})
     out = generate_student_analytics(att, ps, cfg)
     p1, p2 = out
-    assert p1["engagement"]["average"] > 60 and "focus built up" in " ".join(p1["notes"])
+    assert p1["engagement"]["average"] > 60 and "observed activity signal increased" in " ".join(p1["notes"])
     assert p2["engagement"] is None
     blob = str(out).lower()
     assert "rank" not in blob and "leaderboard" not in blob and "percentile" not in blob

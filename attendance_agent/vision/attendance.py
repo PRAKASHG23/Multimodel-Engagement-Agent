@@ -33,13 +33,14 @@ def compute_attendance(observations: list[Observation], sample_dt: float,
             gap = cur.t - prev.t
             # brief occlusions are bridged; long absences only credit the sample itself
             presence += gap if gap <= cfg.occlusion_tolerance_s else sample_dt
+        presence = min(presence, session_duration)
         records.append({
             "participant_id": f"P{pid}",
             "first_seen_s": round(obs[0].t, 2),
             "last_seen_s": round(obs[-1].t, 2),
             "first_seen": stamp(obs[0].t),
             "last_seen": stamp(obs[-1].t),
-            "presence_seconds": round(presence, 1),
+            "presence_seconds": min(round(presence, 1), session_duration),
             "presence_percent": round(100 * min(presence, session_duration) / session_duration, 1)
             if session_duration > 0 else 0.0,
             "status": "present" if presence >= cfg.min_presence_seconds else "absent",

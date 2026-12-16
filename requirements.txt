@@ -20,3 +20,6 @@ streamlit>=1.66,<2
 
 # --- Testing ---
 pytest>=7.4
+
+imageio-ffmpeg>=0.5,<1
+cryptography>=43

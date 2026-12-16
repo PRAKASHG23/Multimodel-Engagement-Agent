@@ -1,0 +1,13 @@
+# Verified direct versions on macOS CPython 3.12. Not a transitive lock.
+coverage==7.18.0
+cryptography==51.0.1
+imageio-ffmpeg==0.8.2
+numpy==1.26.4
+opencv-contrib-python-headless==4.10.0.84
+pandas==2.3.3
+pyarrow==18.1.0
+pytest==9.2.0
+scipy==1.17.1
+sounddevice==0.5.6
+soundfile==0.14.0
+streamlit==1.68.0

@@ -8,6 +8,7 @@ import os
 import sqlite3
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -17,7 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from attendance_agent.config import Config  # noqa: E402
 from attendance_agent.demo import build_demo  # noqa: E402
 from attendance_agent.pipeline import SessionPipeline  # noqa: E402
-from attendance_agent.registry import StudentRegistry, run_camera_attendance  # noqa: E402
+from attendance_agent.registry import StudentRegistry
+from attendance_agent.classroom import Classroom
+from attendance_agent.storage import recover, restore_pending
+from dashboard.workflows import load_saved, recorded, named_attendance, review_labels  # noqa: E402
 from dashboard.chat_ui import render_chat_page  # noqa: E402
 
 
@@ -32,6 +36,8 @@ def _run_live_attendance(state: dict, registry: StudentRegistry, duration: float
     student_names = {student_id: data["name"] for student_id, data in students.items()}
 
     def on_frame(frame) -> None:
+        if time.monotonic() - state["heartbeat"] > 30:
+            state["stop_event"].set()
         _update_live_state(state, frame=frame.copy())
 
     def on_progress(fraction: float, elapsed: float) -> None:
@@ -46,6 +52,13 @@ def _run_live_attendance(state: dict, registry: StudentRegistry, duration: float
                 for student_id in sorted(new_candidates)
                 if student_id in student_names
             )
+
+    def review(ids, issue):
+        with state["lock"]:
+            for sid in ids:
+                state["confirmed_mapping"].pop(sid, None)
+                state["candidate_ids"].discard(sid)
+            state["review_warning"] = issue
 
     def resolve_identities(candidate_ids: set[int]) -> set[int]:
         with state["lock"]:
@@ -66,8 +79,9 @@ def _run_live_attendance(state: dict, registry: StudentRegistry, duration: float
             return set(state["confirmed_mapping"].values())
 
     try:
-        records = run_camera_attendance(
-            registry,
+        coordinator = Classroom(registry, OUT, state["microphone"],
+                                update=lambda **changes: _update_live_state(state, **changes))
+        records = coordinator.run(
             duration_seconds=duration,
             required_presence_seconds=required_seconds,
             confidence_threshold=confidence_threshold,
@@ -75,16 +89,17 @@ def _run_live_attendance(state: dict, registry: StudentRegistry, duration: float
             frame_callback=on_frame,
             stop_event=state["stop_event"],
             recognition_callback=on_recognition,
+            review_callback=review,
             identity_resolver=resolve_identities,
             attendance_callback=on_attendance,
             detection_callback=on_detection,
             verified_ids_callback=verified_ids,
         )
         _update_live_state(state, records=records)
-    except Exception as error:
-        _update_live_state(state, error=error)
+    except Exception:
+        _update_live_state(state, error=True)
     finally:
-        _update_live_state(state, done=True)
+        _update_live_state(state, done=True, frame=None, students={}, announcements=[])
 
 
 @st.fragment(run_every=0.25)
@@ -92,7 +107,12 @@ def _render_active_live_session() -> None:
     state = st.session_state.get("live_attendance_state")
     if state is None:
         return
+    if not registry.identity:
+        state["stop_event"].set()
+        st.rerun(scope="app")
+    registry.require()
     with state["lock"]:
+        state["heartbeat"] = time.monotonic()
         frame = state.get("frame")
         fraction = state.get("fraction", 0.0)
         elapsed = state.get("elapsed", 0.0)
@@ -121,7 +141,19 @@ def _render_active_live_session() -> None:
                else f"Attendance running: {elapsed:.0f}s elapsed"),
     )
     st.metric("Detected people", detected_people)
+    st.caption(f"Camera: {'active' if frame is not None else 'starting'} · Microphone: {state.get('mic_status', 'starting')} · "
+               f"Verified above threshold: {sum(value >= required_seconds for value in presence.values())}")
+    st.write("Latest completed window · provisional activity:", state.get("activity", "—"),
+             "· room audio:", state.get("audio_activity", "—"))
+    if len(state.get("trend", [])) > 1:
+        st.line_chart(pd.DataFrame({"Recent activity": state["trend"]}), height=150)
+    for item in state.get("advisory", []):
+        st.info(item["suggestion"])
+    if state.get("processing"):
+        st.info("Finalizing classroom report…")
 
+    if state.get("review_warning"):
+        st.warning("Review required: " + state["review_warning"] + ". Reconfirm returning candidates.")
     if candidates:
         st.subheader("Identity verification")
         st.caption(
@@ -165,6 +197,9 @@ def _render_active_live_session() -> None:
                 disabled=selected == 0,
             ):
                 with state["lock"]:
+                    if candidate_id not in state["candidate_ids"] or selected in state["confirmed_mapping"].values():
+                        st.warning("Candidate changed. Review again.")
+                        return
                     state["confirmed_mapping"][candidate_id] = selected
                 st.toast(f"Verified: {students[selected]['name']}", icon="✅")
                 st.rerun(scope="fragment")
@@ -172,7 +207,7 @@ def _render_active_live_session() -> None:
     if students:
         rows = []
         for student_id, student in students.items():
-            seconds = round(presence.get(student_id, 0.0), 1)
+            seconds = presence.get(student_id, 0.0)
             verified = student_id in confirmed_mapping.values()
             rows.append({
                 "student_id": student["enrollment_number"],
@@ -199,6 +234,7 @@ stylesheet = Path(__file__).with_name("styles.css").read_text(encoding="utf-8")
 st.markdown(f"<style>{stylesheet}</style>", unsafe_allow_html=True)
 
 FEATURE_PAGES = [
+    ("recorded", "movie", "Analyze recording", "Process an authorized classroom video locally."),
     ("chat", "auto_awesome", "Chat with your agent",
      "Ask questions about attendance and engagement."),
     ("attendance", "how_to_reg", "Presence-based attendance",
@@ -240,10 +276,66 @@ def render_feature_cards() -> None:
 
 OUT = Path(os.environ.get("ATTENDANCE_DATA_DIR", "output"))
 try:
-    registry = StudentRegistry(OUT / "student_registry.sqlite3")
-except sqlite3.Error as error:
-    st.error(f"Could not open the local student registry: {error}")
+    if "registry" not in st.session_state:
+        st.session_state.registry = StudentRegistry(OUT / "student_registry.sqlite3")
+    registry = st.session_state.registry
+except (ValueError, OSError, sqlite3.Error):
+    st.error("Could not open the local registry. Check storage permissions.")
     st.stop()
+if restore_pending(registry):
+    st.warning("Restored data is locked. The host must reconcile privacy requests before releasing access.")
+    st.stop()
+if not registry.identity and st.session_state.get("was_authenticated"):
+    st.session_state.clear()
+    st.rerun()
+if not registry.identity:
+    if not registry.has_instructor_accounts():
+        st.info("Initialize the instructor from the host terminal: python -m attendance_agent.admin init")
+        st.stop()
+    st.title("Sign in")
+    with st.form("login", clear_on_submit=True):
+        role = st.radio("Account", ["Instructor", "Student"])
+        username = st.text_input("Username or enrollment number")
+        password = st.text_input("Password", type="password", max_chars=1024)
+        if st.form_submit_button("Sign in"):
+            if registry.login(role.lower(), username, password):
+                st.rerun()
+            st.error("Sign-in failed. After five attempts wait five minutes.")
+    st.stop()
+
+st.session_state.was_authenticated = True
+if st.sidebar.button("Sign out"):
+    active = st.session_state.get("live_attendance_state")
+    if active and not active["done"]:
+        active["stop_event"].set()
+        active["worker"].join(timeout=3)
+    registry.logout()
+    st.session_state.clear()
+    st.query_params.clear()
+    st.rerun()
+
+if registry.identity[0] == "student":
+    sid = registry.identity[1]
+    st.title("My attendance")
+    st.caption("Only your attendance is shown. Contact your instructor to request a correction.")
+    history = registry.student_attendance(sid)
+    for row in history:
+        if row["verification_status"] != "verified":
+            row["status"] = "Pending review"
+    if history:
+        st.dataframe(pd.DataFrame(history), hide_index=True)
+        if st.checkbox("Show my attendance summary"):
+            st.write(f"Present in {sum(x['status']=='present' for x in history)} of {len(history)} recent records.")
+    else:
+        st.info("No attendance records yet.")
+    if st.button("Request deletion of my student data"):
+        registry.request_deletion(sid)
+        st.success("Request logged for review. Withdraw consent separately to stop face use now.")
+    if st.button("Withdraw face consent and erase my photo and template"):
+        registry.withdraw(sid)
+        st.success("Face data erased. Use manual attendance.")
+    st.stop()
+registry.require()
 st.session_state["instructor_page"] = st.session_state.get("instructor_page", "home")
 requested_feature = st.query_params.get("feature")
 if requested_feature is not None:
@@ -255,7 +347,21 @@ if requested_feature is not None:
     else:
         st.session_state["instructor_page"] = "home"
         del st.query_params["feature"]
-sessions = sorted([p for p in OUT.glob("session_*") if p.is_dir()], reverse=True) if OUT.exists() else []
+try:
+    registry.expire_templates()
+    recover(registry, OUT)
+except (OSError, ValueError, sqlite3.Error):
+    st.warning("A saved report could not be restored. Check storage permissions.")
+sessions = sorted([p for p in OUT.glob("session_*") if p.is_dir() and not p.is_symlink()],
+                  key=lambda p: p.stat().st_mtime_ns, reverse=True)
+active = st.session_state.get("live_attendance_state")
+if active and not active["done"]:
+    st.session_state.instructor_page = "live_attendance"
+if active and active["done"] and active.get("session_key") and not active.get("selected"):
+    st.session_state.pending_session = "session_" + active["session_key"]
+    active["selected"] = True
+if "pending_session" in st.session_state:
+    st.session_state.selected_session = st.session_state.pop("pending_session")
 session_options = ["(synthetic demo)"] + [p.name for p in sessions]
 
 if st.session_state.get("selected_session") not in session_options:
@@ -287,7 +393,7 @@ with st.sidebar:
         width="stretch",
     )
     st.warning(
-        "No sign-in is required. Anyone with dashboard access can view and change records."
+        "Instructor workspace · Sign out before leaving this device."
     )
 
 choice = st.session_state["selected_session"]
@@ -295,7 +401,7 @@ try:
     with st.spinner("Loading student registry…"):
         registered = registry.list_students()
 except sqlite3.Error as error:
-    st.error(f"Could not load student records from the local registry: {error}")
+    st.error("Could not load student records from the local registry.")
     st.stop()
 st.sidebar.caption(
     f"{len(sessions)} saved session{'s' if len(sessions) != 1 else ''} · "
@@ -309,15 +415,9 @@ def load_demo():
     pipe = SessionPipeline(cfg)
     obs, dt, dur, audio = build_demo(cfg)
     r = pipe.analyse(obs, dt, dur, audio)
-    return (pd.DataFrame(r.attendance), r.class_timeline, r.participant_scores.drop(columns=["components"]),
+    r.summary.update(source="synthetic", status="demo")
+    return (pd.DataFrame(r.attendance), r.class_timeline, r.participant_scores,
             r.suggestions, r.student_analytics, r.summary)
-
-
-def load_saved(folder: Path):
-    rd = lambda n: pd.read_csv(folder / n) if (folder / n).exists() else pd.DataFrame()
-    js = lambda n: json.loads((folder / n).read_text())
-    return (rd("attendance.csv"), rd("class_timeline.csv"), rd("participant_engagement.csv"),
-            js("suggestions.json"), js("student_analytics.json"), js("summary.json"))
 
 
 def render_time_series(
@@ -385,7 +485,7 @@ try:
 except (OSError, ValueError) as error:
     st.error(
         "Could not load the selected session. Check that its saved files are readable, "
-        f"then choose another session. Details: {error}"
+        f"then choose another session. "
     )
     st.stop()
 
@@ -410,8 +510,24 @@ else:
         f"Selected session: {'Synthetic demo' if choice == '(synthetic demo)' else choice}"
     )
 
+if st.session_state.get("chat_context") != choice:
+    for field in list(st.session_state):
+        if field.startswith("chat_"):
+            del st.session_state[field]
+    st.session_state.chat_context = choice
+session_id = summary.get("session_id")
+named = registry.recent_attendance(-1, session_id) if session_id else []
+st.caption(f"Source: {summary['source']} · {summary['status']} · {summary.get('session_start','—')} · "
+           f"ID: {session_id or choice} · Video{' + classroom audio' if summary.get('audio_available') else ' · audio unavailable'} · "
+           f"{len(suggestions)} advisory notes")
+if named:
+    st.info(f"Verified present: {sum(r['status']=='present' and r['verification_status']=='verified' for r in named)} / {len(named)} registered")
+st.caption("Anonymous activity uses visible movement and head direction, not mental attention, learning or grades. Missing signals are not zero.")
+if current_page == "recorded":
+    recorded(registry, OUT)
 with_home = current_page == "home"
 if current_page == "chat":
+    st.info("Local preview only · no language model, file analysis or transcription.")
     render_chat_page(summary)
 elif with_home:
     st.header("Workspace")
@@ -419,14 +535,17 @@ elif with_home:
     render_feature_cards()
 
     st.header("Selected session overview")
+    st.download_button("Download aggregate classroom report", json.dumps({
+        "summary": summary, "timeline": json.loads(timeline.to_json(orient="records")),
+        "recommendations": suggestions}, indent=2), "classroom.json", "application/json")
     with st.container(border=True):
         metric_columns = st.columns(4)
         metric_columns[0].metric(
             "Session length",
-            f"{summary['duration_seconds'] / 60:.0f} min",
+            f"{summary['duration_seconds']:.1f} s",
         )
         metric_columns[1].metric(
-            "Present participants",
+            "Anonymous tracks above threshold",
             f"{summary['participants_present']} / {summary['participants_detected']}",
             help="Participants above the cumulative presence threshold.",
         )
@@ -493,6 +612,8 @@ elif with_home:
                 st.success("No instructor notes were generated for this session.")
 
 if current_page == "attendance":
+    named_attendance(registry, named, registered)
+    st.subheader("Anonymous visibility · not official attendance")
     st.caption(
         "Attendance is based on cumulative presence. Review records before using them officially."
     )
@@ -510,7 +631,7 @@ if current_page == "attendance":
             metric_columns[1].metric("Showing", len(attendance_view))
             metric_columns[2].download_button(
                 "Download attendance CSV",
-                data=att.to_csv(index=False).encode("utf-8"),
+                data=attendance_view.to_csv(index=False).encode("utf-8"),
                 file_name=f"{choice.removeprefix('session_')}_attendance.csv",
                 mime="text/csv",
                 width="stretch",
@@ -547,7 +668,7 @@ if current_page == "attendance":
 
 if current_page == "registration":
     st.caption(
-        "Add an authorized student record. The photo and face template are stored in the local database."
+        "Add an authorized student record. Only an encrypted template is retained for new face enrollments."
     )
     details, photo_column = st.columns([1, 1.15], gap="large")
     with details:
@@ -561,14 +682,14 @@ if current_page == "registration":
                 "Enrollment number", key="student_enrollment", placeholder="Unique student ID"
             )
             consent = st.checkbox(
-                "I have the student's permission to store and use this face photo."
+                "I have the student's permission to process this photo and retain an encrypted face template."
             )
     with photo_column:
         with st.container(border=True):
             st.header("Student photo")
             image_source = st.radio(
                 "Choose a photo source",
-                ["Take a photo", "Upload a photo"],
+                ["Take a photo", "Upload a photo", "Manual only"],
                 horizontal=True,
                 key="student_photo_source",
             )
@@ -586,32 +707,38 @@ if current_page == "registration":
                     "when your browser asks. Camera access requires localhost or HTTPS. "
                     "If access was blocked before, enable it in your browser's site settings."
                 )
-            else:
+            elif image_source == "Upload a photo":
                 photo_file = st.file_uploader(
                     "Upload a clear, front-facing photo",
                     type=["jpg", "jpeg", "png"],
                     key="student_photo",
                 )
+            else:
+                photo_file = None
             if photo_file is not None:
-                st.image(photo_file, caption="Photo to be registered", width=220)
+                try:
+                    st.image(photo_file, caption="Photo to be registered", width=220)
+                except Exception:
+                    st.error("Choose a readable image.")
+                    photo_file = None
     if st.button("Register student", type="primary"):
-        if not consent:
+        if not consent and image_source != "Manual only":
             st.error("Confirm the student's permission before registering.")
-        elif photo_file is None:
+        elif photo_file is None and image_source != "Manual only":
             st.error("Capture or upload a photo before registering.")
         else:
             try:
                 student_id = registry.register_student(
-                    name, institution, enrollment_number, photo_file.getvalue()
+                    name, institution, enrollment_number, photo_file.getvalue() if photo_file else None, consent=consent
                 )
             except ValueError as error:
                 st.error(str(error))
             except sqlite3.IntegrityError:
                 st.error("That enrollment number is already registered.")
             except sqlite3.Error as error:
-                st.error(f"Could not save this student record: {error}")
+                st.error("Could not save this student record.")
             except RuntimeError as error:
-                st.error(str(error))
+                st.error("Unable to process this photo. Check the local vision installation.")
             else:
                 st.success(f"Student registered (database ID {student_id}).")
 
@@ -633,6 +760,46 @@ if current_page == "registration":
         else:
             st.info("Your directory is empty. Add a student above to prepare for face attendance.")
 
+    if registered:
+        with st.expander("Account and consent administration"):
+            member = st.selectbox("Student enrollment", registered, format_func=lambda r: r["enrollment_number"])
+            with st.form("provision", clear_on_submit=True):
+                secret = st.text_input("Student password (12+ characters)", type="password")
+                if st.form_submit_button("Create student account"):
+                    try:
+                        registry.create_student_account(member["enrollment_number"], secret)
+                        st.success("Account created.")
+                    except (ValueError, sqlite3.Error):
+                        st.error("Check enrollment, existing account and password length.")
+            with st.form("renew", clear_on_submit=True):
+                renewal = st.file_uploader("New enrollment photo", type=["png", "jpg", "jpeg"])
+                confirmed = st.checkbox("I confirm renewed permission to replace the face template.")
+                if st.form_submit_button("Replace enrollment template"):
+                    try:
+                        registry.renew_face(member["id"], renewal.getvalue() if renewal else b"", consent=confirmed)
+                        st.success("Replaced the template and removed any saved enrollment photo.")
+                    except (ValueError, sqlite3.Error):
+                        st.error("Check consent, image, key and storage.")
+            member_id = member["id"]
+            if member_id in registry.pending_requests():
+                st.warning("Deletion requested. Verify identity and retention policy. This permanently removes access, identifiers and biometrics.")
+                with st.form(f"erase_{member_id}", clear_on_submit=True):
+                    disposition = st.radio("Attendance policy", ["retain", "erase"])
+                    policy = st.text_input("Approved policy reference (no personal data)")
+                    confirm = st.text_input(f"Type ERASE {member_id} to confirm permanent deletion")
+                    if st.form_submit_button("Approve irreversible deletion"):
+                        try:
+                            registry.complete_deletion(member_id, disposition, policy, confirm)
+                            st.rerun()
+                        except ValueError:
+                            st.error("Check the confirmation and approval reference.")
+            elif st.button("Log verified deletion request"):
+                registry.request_deletion(member_id)
+                st.rerun()
+            if st.button("Withdraw consent and erase selected face data"):
+                registry.withdraw(member["id"])
+                st.success("Face data erased.")
+
 if current_page == "live_attendance":
     st.caption("Recognized presence accumulates during the class and is saved when the session ends.")
     st.warning(
@@ -641,7 +808,7 @@ if current_page == "live_attendance":
     )
     st.caption(
         "Local processing only: the webcam feed is not saved or sent to a service. "
-        "Only recognized presence duration and attendance timestamps are stored."
+        "Named attendance and separate anonymous activity reports are saved locally."
     )
     with st.container(border=True):
         st.header("Session settings")
@@ -662,20 +829,20 @@ if current_page == "live_attendance":
             max_value=100,
             value=60,
         )
+        camera_consent = st.checkbox("I confirm authorization for classroom capture and face matching for everyone in view.")
+        microphone = st.checkbox("Enable microphone · I have permission for classroom audio", value=False)
         live_state = st.session_state.get("live_attendance_state")
         if live_state is not None and not live_state.get("done", False):
             _render_active_live_session()
         elif live_state is not None and live_state.get("done", False):
             if live_state.get("error") is not None:
-                st.error(str(live_state["error"]))
+                st.error("Session failed. Check the camera, consented enrollments and storage.")
             else:
-                by_id = {student["id"]: student for student in registered}
-                report = pd.DataFrame([
-                    {**by_id[row["student_id"]], **row}
-                    for row in live_state.get("records", [])
-                ])
+                report = pd.DataFrame(registry.recent_attendance(-1, live_state["session_key"]))
                 st.success("Attendance session completed and saved to the local database.")
-                st.dataframe(report, hide_index=True, width="stretch")
+                st.dataframe(review_labels(report), hide_index=True, width="stretch")
+            if live_state.get("publication_pending") and not (OUT / ("session_" + live_state["session_key"])).exists():
+                st.warning("Attendance saved. Report publication will retry on reload.")
             if st.button("Start another attendance session", key="new_attendance_session"):
                 del st.session_state["live_attendance_state"]
                 st.rerun()
@@ -684,10 +851,16 @@ if current_page == "live_attendance":
             type="primary",
             icon=":material/videocam:",
         ):
-            if not registered:
+            if not camera_consent:
+                st.error("Confirm camera permission or use manual attendance.")
+            elif required_seconds > duration_minutes * 60:
+                st.error("Required presence cannot exceed session duration.")
+            elif not registered:
                 st.error("Register at least one student before starting attendance.")
             else:
                 state = {
+                    "microphone": microphone,
+                    "heartbeat": time.monotonic(),
                     "lock": threading.Lock(),
                     "stop_event": threading.Event(),
                     "frame": None,
@@ -729,16 +902,24 @@ if current_page == "live_attendance":
         with st.spinner("Loading recent attendance…"):
             history = registry.recent_attendance()
     except sqlite3.Error as error:
-        st.error(f"Could not load recent attendance from the local registry: {error}")
+        st.error("Could not load recent attendance from the local registry.")
     else:
         with st.container(border=True):
             st.subheader("Recent attendance history")
             if history:
-                st.dataframe(pd.DataFrame(history), hide_index=True, width="stretch")
+                st.dataframe(review_labels(pd.DataFrame(history)), hide_index=True, width="stretch")
             else:
                 st.info("No saved live-attendance sessions are available yet.")
 
 if current_page == "engagement":
+    if summary.get("timing"):
+        with st.expander("Capture timing and missing signals"):
+            st.json(summary["timing"])
+    with st.expander("Signal availability and scoring components"):
+        st.caption("Scores are heuristic. Partial windows and unavailable audio may change the result.")
+        st.dataframe(timeline, hide_index=True)
+        if not scores.empty:
+            st.dataframe(scores, hide_index=True)
     if not timeline.empty:
         engagement_tab, environment_tab, participants_tab = st.tabs(
             ["Engagement", "Room audio", "Visible participants"],
@@ -779,7 +960,7 @@ if current_page == "engagement":
             with participants_tab, st.container(border=True):
                 render_time_series(
                     timeline,
-                    "participants",
+                    "visible_tracks" if "visible_tracks" in timeline else "participants",
                     "Visible participants",
                     "Participant count",
                     "Line chart of visible participant count by minute.",
@@ -795,7 +976,7 @@ if current_page == "instructor_notes":
         for s in suggestions:
             with st.container(border=True):
                 st.markdown(
-                    f"**{s['priority'].upper()} · {s['time_range']}**\n\n{s['suggestion']}"
+                    f"**{s['type']} · {s['priority'].upper()} · {s['time_range']}**\n\n{s['suggestion']}"
                 )
                 st.caption("Why this suggestion was generated")
                 st.write(s["why"])
@@ -803,7 +984,7 @@ if current_page == "instructor_notes":
                     st.json(s["evidence"], expanded=False)
 
 if current_page == "learner_view":
-    st.caption("Individual session summary. No grades, rankings, or peer comparisons.")
+    st.caption("Anonymous track summary, not linked to registered students. No grades, rankings, or peer comparisons.")
     ids = [s["participant_id"] for s in students]
     if ids:
         pid = st.selectbox("Select a participant", ids, key="learner_participant")

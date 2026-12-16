@@ -1,16 +1,58 @@
 name: tests
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
-        with: { python-version: "3.11" }
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1
-      - run: python -m pip install -r requirements.txt
-      # A root-level streamlit.py shadows the installed streamlit package and
-      # breaks imports such as streamlit.testing.v1. Use streamlit_app.py for
-      # deployment instead.
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1 libportaudio2
+      - run: python -m pip install -r requirements.txt coverage
+      - run: echo "ATTENDANCE_DATA_DIR=$(mktemp -d)" >> "$GITHUB_ENV"
       - run: test ! -e streamlit.py
-      - run: pytest -q
+      - run: python -m pip check
+      - run: python -m attendance_agent.doctor
+      - run: python -m compileall -q attendance_agent dashboard
+      - run: python -m coverage run --source=attendance_agent,dashboard,streamlit_app -m pytest -v
+      - run: python -m coverage report -m
+      - run: python scripts/verify_features.py
+
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare disposable Windows runtime
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $root | Out-Null
+          "ATTENDANCE_DATA_DIR=$root" >> $env:GITHUB_ENV
+          python -m venv .venv-local
+          (Resolve-Path .venv-local/Scripts).Path >> $env:GITHUB_PATH
+      - run: python -m pip install -r requirements.txt coverage
+      - name: Provide FFmpeg from the installed bundled executable
+        shell: pwsh
+        run: |
+          $exe = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          Copy-Item -LiteralPath $exe -Destination .venv-local/Scripts/ffmpeg.exe
+      - run: python launch.py --check
+      - run: ffmpeg -version
+      # POSIX mode-bit assertions stay in the full Linux suite. Windows ACLs
+      # need separate deployment validation; this job exercises portable flows.
+      - run: python -m pytest -v tests/test_dashboard_auth.py tests/test_pipeline.py tests/test_classroom.py tests/test_safety.py tests/test_hardening.py::test_restore_hold_and_retention
+      - run: python scripts/verify_features.py
