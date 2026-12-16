@@ -131,7 +131,10 @@ def _render_active_live_session() -> None:
         st.rerun(scope="app")
 
     for name in announcements:
-        st.toast(f"Identity candidate: {name}. Administrator confirmation required.", icon="⚠️")
+        st.toast(
+            f"Possible match: {name}. Confirm this identity before attendance is credited.",
+            icon="👤",
+        )
 
     if frame is not None:
         st.image(frame, channels="BGR", caption="Live attendance camera")
@@ -201,7 +204,7 @@ def _render_active_live_session() -> None:
                         st.warning("Candidate changed. Review again.")
                         return
                     state["confirmed_mapping"][candidate_id] = selected
-                st.toast(f"Verified: {students[selected]['name']}", icon="✅")
+                st.toast(f"Identity confirmed: {students[selected]['name']}", icon="✅")
                 st.rerun(scope="fragment")
 
     if students:
@@ -285,10 +288,10 @@ except (ValueError, OSError, sqlite3.Error):
 if restore_pending(registry):
     st.warning("Restored data is locked. The host must reconcile privacy requests before releasing access.")
     st.stop()
-if not registry.identity and st.session_state.get("was_authenticated"):
+if not registry.demo_mode and not registry.identity and st.session_state.get("was_authenticated"):
     st.session_state.clear()
     st.rerun()
-if not registry.identity:
+if not registry.demo_mode and not registry.identity:
     if not registry.has_instructor_accounts():
         st.info("Initialize the instructor from the host terminal: python -m attendance_agent.admin init")
         st.stop()
@@ -303,16 +306,17 @@ if not registry.identity:
             st.error("Sign-in failed. After five attempts wait five minutes.")
     st.stop()
 
-st.session_state.was_authenticated = True
-if st.sidebar.button("Sign out"):
-    active = st.session_state.get("live_attendance_state")
-    if active and not active["done"]:
-        active["stop_event"].set()
-        active["worker"].join(timeout=3)
-    registry.logout()
-    st.session_state.clear()
-    st.query_params.clear()
-    st.rerun()
+if not registry.demo_mode:
+    st.session_state.was_authenticated = True
+    if st.sidebar.button("Sign out"):
+        active = st.session_state.get("live_attendance_state")
+        if active and not active["done"]:
+            active["stop_event"].set()
+            active["worker"].join(timeout=3)
+        registry.logout()
+        st.session_state.clear()
+        st.query_params.clear()
+        st.rerun()
 
 if registry.identity[0] == "student":
     sid = registry.identity[1]
@@ -392,9 +396,10 @@ with st.sidebar:
         on_click=reset_dashboard_filters,
         width="stretch",
     )
-    st.warning(
-        "Instructor workspace · Sign out before leaving this device."
-    )
+    if registry.demo_mode:
+        st.info("Trusted local demonstration · disposable records only · not for real student data")
+    else:
+        st.warning("Instructor workspace · Sign out before leaving this device.")
 
 choice = st.session_state["selected_session"]
 try:

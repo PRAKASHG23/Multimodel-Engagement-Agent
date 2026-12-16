@@ -10,19 +10,30 @@ from attendance_agent.registry import StudentRegistry
 _APP_PATH = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"
 
 
-def _prepare_app(tmp_path, monkeypatch):
+def _prepare_app(tmp_path, monkeypatch, *, demo=True):
     data_dir = tmp_path / "data"
     monkeypatch.setenv("ATTENDANCE_DATA_DIR", str(data_dir))
+    if demo:
+        monkeypatch.setenv("ATTENDANCE_DEMO_MODE", "1")
+    else:
+        monkeypatch.delenv("ATTENDANCE_DEMO_MODE", raising=False)
     monkeypatch.setattr(
         registry_module, "_prepare_face", lambda photo, cfg: np.full((160, 160), 127, np.uint8)
     )
     reg = StudentRegistry(data_dir / "student_registry.sqlite3")
-    reg.create_first_instructor_account("Test Admin", "admin", "test-only-secret")
-    assert reg.login("instructor", "admin", "test-only-secret")
+    if not demo:
+        reg.create_first_instructor_account("Test Admin", "admin", "test-only-secret")
+        assert reg.login("instructor", "admin", "test-only-secret")
     return reg
 
 
 def signed_in():
+    app = AppTest.from_file(_APP_PATH, default_timeout=15).run()
+    assert not app.exception
+    return app
+
+
+def protected_signed_in():
     app = AppTest.from_file(_APP_PATH, default_timeout=15).run()
     app.text_input[0].set_value("admin")
     app.text_input[1].set_value("test-only-secret")
@@ -31,13 +42,24 @@ def signed_in():
     return app
 
 
-def test_dashboard_denies_anonymous(tmp_path, monkeypatch):
+def test_dashboard_demo_opens_without_authentication(tmp_path, monkeypatch):
     _prepare_app(tmp_path, monkeypatch)
     app = AppTest.from_file(_APP_PATH).run()
-    assert not app.exception and app.title[0].value == "Sign in"
-    assert not app.dataframe and not app.tabs
-    app = signed_in()
+    assert not app.exception and app.title[0].value == "Attendance & Engagement"
     assert len(app.tabs) == 3
+    assert not any("Sign in" in b.label or "Sign out" in b.label for b in app.button)
+    assert any("Trusted local demonstration" in x.value for x in app.info)
+    assert not app.get("text_input")
+
+
+def test_protected_mode_still_requires_instructor_sign_in(tmp_path, monkeypatch):
+    _prepare_app(tmp_path, monkeypatch, demo=False)
+    app = AppTest.from_file(_APP_PATH).run()
+    assert not app.exception and app.title[0].value == "Sign in"
+    app.text_input[0].set_value("admin")
+    app.text_input[1].set_value("test-only-secret")
+    app.button[0].click().run()
+    assert not app.exception and len(app.tabs) == 3
     next(b for b in app.button if b.label == "Sign out").click().run()
     assert app.title[0].value == "Sign in"
 
@@ -124,7 +146,8 @@ def test_dashboard_filters_reset_to_sensible_defaults(tmp_path, monkeypatch):
 
 
 def test_student_cannot_navigate_to_registry(tmp_path, monkeypatch):
-    registry = _prepare_app(tmp_path, monkeypatch)
+    registry = _prepare_app(tmp_path, monkeypatch, demo=False)
+    assert registry.login("instructor", "admin", "test-only-secret")
     student_id = registry.register_student("Student One", "Example College", "ENR-001", b"photo", consent=True)
     registry.create_student_account("ENR-001", "a-strong-test-password")
 
@@ -269,7 +292,7 @@ def test_chat_context_reset(tmp_path, monkeypatch):
 def test_launch_wrapper_and_invalid_upload(tmp_path, monkeypatch):
     _prepare_app(tmp_path, monkeypatch)
     app = AppTest.from_file(_APP_PATH.parents[1] / "streamlit_app.py").run()
-    assert app.title[0].value == "Sign in"
+    assert app.title[0].value == "Attendance & Engagement"
     app = signed_in()
     app.button(key="open_feature_recorded").click().run()
     app.file_uploader[0].set_value(("bad.mp4", b"bad", "video/mp4"))
@@ -288,10 +311,11 @@ def test_filtered_export_and_student_isolation(tmp_path, monkeypatch):
     monkeypatch.setattr(DeltaGenerator, "download_button", capture)
     import streamlit as st
     monkeypatch.setattr(st, "download_button", lambda label, *a, **kw: capture(st._main, label, *a, **kw))
-    reg = _prepare_app(tmp_path, monkeypatch)
+    reg = _prepare_app(tmp_path, monkeypatch, demo=False)
+    assert reg.login("instructor", "admin", "test-only-secret")
     reg.register_student("One", "Lab", "U1", None)
     reg.register_student("Two", "Lab", "U2", None)
-    app = signed_in()
+    app = protected_signed_in()
     assert "Download aggregate classroom report" in downloads
     app.button(key="open_feature_attendance").click().run()
     click(app, "Create manual register")
@@ -377,26 +401,60 @@ def test_instructor_deletion_confirmation(tmp_path, monkeypatch):
     assert not any(b.label == "Log verified deletion request" for b in app.button)
 
 
-def test_offline_student_summary_and_signout(tmp_path, monkeypatch, caplog, capsys):
-    import os
+def _deny_network(monkeypatch, calls):
     import socket
-    from datetime import datetime
-
-    calls = []
+    import sys
+    original = socket.socket.connect
+    fallback = getattr(socket, "_fallback_socketpair", None)
 
     def deny(*args, **kwargs):
         calls.append(True)
         raise OSError("Offline")
 
-    monkeypatch.setattr(socket.socket, "connect", deny)
+    def guarded_connect(sock, address):
+        # Windows asyncio uses CPython's loopback socketpair for wakeups.
+        # Do not exempt arbitrary application traffic, even to localhost.
+        if (fallback and sys._getframe(1).f_code is fallback.__code__
+                and address[0] in ("127.0.0.1", "::1")):
+            return original(sock, address)
+        deny()
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket, "getaddrinfo", deny)
-    reg = _prepare_app(tmp_path, monkeypatch)
+
+
+def test_offline_guard_blocks_application_connections(monkeypatch):
+    import socket
+    calls = []
+    _deny_network(monkeypatch, calls)
+    left, right = getattr(socket, "_fallback_socketpair", socket.socketpair)()
+    with left, right:
+        left.sendall(b"x")
+        assert right.recv(1) == b"x"
+    with socket.socket() as client:
+        for host in ("127.0.0.1", "192.0.2.1"):
+            with pytest.raises(OSError, match="Offline"):
+                client.connect((host, 443))
+    with pytest.raises(OSError, match="Offline"):
+        socket.getaddrinfo("example.invalid", 443)
+    assert len(calls) == 3
+
+
+def test_offline_student_summary_and_signout(tmp_path, monkeypatch, caplog, capsys):
+    import os
+    from datetime import datetime
+
+    calls = []
+    _deny_network(monkeypatch, calls)
+    reg = _prepare_app(tmp_path, monkeypatch, demo=False)
+    assert reg.login("instructor", "admin", "test-only-secret")
     first = reg.register_student("Fixture A", "Lab", "A100", None)
     other = reg.register_student("Fixture B", "Lab", "B200", None)
     secret = "synthetic-secret-102"
     reg.create_student_account("A100", secret)
     now = datetime.now()
     reg.save_attendance_session(now, now, 1, {other: 3}, {other: 0}, {other: 3}, {other})
+    reg.logout()
     app = AppTest.from_file(_APP_PATH).run()
     app.radio[0].set_value("Student")
     app.text_input[0].set_value("A100")

@@ -1,10 +1,56 @@
-# Phase 10 — Final closure
+# Phase 11 — Branch published; CI corrections pending approval
+
+## Local dashboard access restoration — 2026-12-16
+
+The dashboard’s original feature-card landing page is again directly accessible in the default local demonstration workflow. `python launch.py` defaults to `ATTENDANCE_MODE=demo`, binds Streamlit to `127.0.0.1`, and stores only disposable demonstration records in the ignored `.local-demo-data/` directory. This does not read, migrate, or modify the existing `output/` protected records. The demo runtime uses a local instructor-scoped authorization context without creating an instructor account; the browser shows a trusted-local/demo-only notice and has no sign-in or sign-out controls. Demo mode is not suitable for network exposure or real student records.
+
+Protected operation remains available with `ATTENDANCE_MODE=protected`; its instructor initialization/sign-in, student portal, sign-out, access checks, privacy/consent records, verification requirements, and protected data root remain intact. Direct `streamlit run` without the launcher remains protected by default. No reset, commit, push, CI workflow change, or student database modification was performed.
+
+Subsequent key-error resolution: `cipher()` now creates/reuses `.local-demo-data/.demo-template-key` with owner-only POSIX permissions when the demo launcher has not been supplied an explicit key. This permits consented face-template enrollment in the disposable demo while templates remain Fernet-encrypted. It does not provision a key in protected mode; protected biometric enrollment/backups still require the stable operator-managed `ATTENDANCE_TEMPLATE_KEY`. Manual attendance and multimodal analysis/report generation do not require this key.
+
+Verification for the latest changes: the full regression suite completed **122 passed, 1 skipped** (Python 3.12, 22.05 s), including demo key creation/reuse and template encryption coverage. The focused dashboard/auth suite completed **23 passed**. `python launch.py --check` passed pip, dependency, OpenCV, NumPy, pandas, PyArrow, SciPy, Streamlit, PortAudio and FFmpeg checks. A real launcher process started on `127.0.0.1:8502`; browser inspection showed the Attendance & Engagement home, original three-column feature-card navigation, synthetic session selector, overview tabs and the local-demo limitation notice, with no authentication screen. The process was stopped after inspection. Tests exercised protected instructor authentication/student isolation and demo registration/manual attendance, camera workflow with mocked devices, recorded analysis, recommendations, learner summaries, exports, and session persistence; hardware capture remains simulated and this is not a classroom validation.
+
+Expected startup from the repository root:
+
+```sh
+source .venv-local/bin/activate
+python launch.py
+```
+
+**Do not merge.** The push to implementation/unified-classroom reported up to date. The remote branch and local HEAD both resolve to [4922ede87ef15b6bd8193520d40a451c2679b8be](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/commit/4922ede87ef15b6bd8193520d40a451c2679b8be), based on c055e5e2226d85c564bcbfc580dcbe3be8b0a17e. All 46 reviewed paths were committed (21 added, 25 modified). No force push, main update, PR or merge. The release scan found no actual secrets or private records; historical archives, generated sessions and the untracked output checker remain local.
+
+## Published revision — failed
+
+[Push run 49835724863](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863) completed with three failures. Each checkout log contains the full SHA above. An up-to-date push did not create a second run. No CI coverage or feature verification was reached.
+
+| Job | Result | Evidence |
+|---|---|---|
+| [Ubuntu 26.04 Python 3.11.18](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863/job/153555497023) | Failed before tests | PortAudio -9999 at sounddevice import: PulseAudio server unavailable |
+| [Ubuntu 26.04 Python 3.12.16](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863/job/153555496758) | Failed before tests | Same diagnostic failure |
+| [Windows Server 2025 Python 3.12.10](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863/job/153555495998) | 67 passed, 1 failed | Launcher diagnostics and FFmpeg passed. The offline guard blocked the loopback socket pair required by asyncio before AppTest could start. |
+
+## Proposed correction — local only
+
+Start a user PulseAudio daemon in Linux CI; keep optional microphone initialization failure nonfatal in diagnostics. In the offline test permit only CPython's internal loopback socket-pair setup. Regression tests check headless import failure, socket-pair communication and denial of direct loopback, external connections and DNS. No scoring, attendance decisions or dashboard design changed.
+
+On macOS with temporary data, targeted checks passed and the complete coverage run passed **121 tests in 31.34 s**, 2,448/2,666 statements (92% rounded). Feature checks 10/10; workflow YAML parsed. These are not hosted results. The linked Phase 10 logs below predate the corrections. A separately approved follow-up commit and push are required to verify the fixes on Actions.
+
+## Compliance and decision
+
+[Matrix](milestone_compliance.csv) · [Change log](implementation_change_log.csv). All 199 IDs preserved. Linux 6.3.191 and Windows 6.3.196 changed from BLOCKED to FAIL because both now have actual failed executions. Portable launch 1.2.013 remains PARTIAL: Windows diagnostics ran, but interactive editor launch remains unverified. 178 PASS, 6 PARTIAL, 2 FAIL, 3 MISSING, 6 BLOCKED, 4 not applicable. Completion remains **178/195 = 91.3%**. Zero open P0 checks; no missing core feature identified. Two platform failures block PR readiness.
+
+Physical checks 2.1.028, 2.2.041, 2.2.046, 3.1.073 and 6.1.139 remain blocked. Identity continuity 2.1.024, incorrect matches 2.2.045 and device synchronization 3.1.068 remain partial. No devices opened. Optional cloud runtime remains blocked; independent study, remote streaming and hosted persistence remain missing. Local synthetic demonstration only; no classroom pilot or production clearance.
+
+---
+
+# Historical Phase 10 snapshot — superseded by Phase 11 above
+
 
 **Ready for local synthetic demonstration and source review. Not cleared for classroom use or production.** No physical device was opened, no real student record was used, and no deployment, staging, commit or push was performed.
 
 ## Decision and audit
 
-[Phase 9](phase9/FINAL_VERIFICATION_REPORT.md) and its six archived artifacts remain intact. [Compliance matrix](milestone_compliance.csv) and [change log](implementation_change_log.csv): all 199 original IDs and previous statuses matched the archive. **178 / (199 − 4) = 91.3%**, unchanged. Six partial, eight blocked, three missing, zero failed. No open P0 item. No missing mandatory local software feature was identified. Required audit rows include environment and external validation, not just programming work. Optional extensions stay in the denominator; no row received credit from mock or platform preparation alone.
+Phase 9 (local archive) and its six archived artifacts remain intact. [Compliance matrix](milestone_compliance.csv) and [change log](implementation_change_log.csv): all 199 original IDs and previous statuses matched the archive. **178 / (199 − 4) = 91.3%**, unchanged. Six partial, eight blocked, three missing, zero failed. No open P0 item. No missing mandatory local software feature was identified. Required audit rows include environment and external validation, not just programming work. Optional extensions stay in the denominator; no row received credit from mock or platform preparation alone.
 
 ## Local regression and dashboard acceptance
 

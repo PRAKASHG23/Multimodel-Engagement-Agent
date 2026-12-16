@@ -15,6 +15,14 @@ def main():
     if not python.is_file():
         raise SystemExit("Create .venv-local with Python 3.11 or 3.12 first. See README.")
     os.chdir(root)
+    mode = os.environ.get("ATTENDANCE_MODE", "demo").strip().casefold()
+    if mode not in {"demo", "protected"}:
+        raise SystemExit("ATTENDANCE_MODE must be 'demo' or 'protected'.")
+    if mode == "demo":
+        os.environ["ATTENDANCE_DEMO_MODE"] = "1"
+        os.environ["ATTENDANCE_DATA_DIR"] = str(root / ".local-demo-data")
+    else:
+        os.environ.pop("ATTENDANCE_DEMO_MODE", None)
     subprocess.run([python, "-m", "pip", "check"], check=True)
     subprocess.run([python, "-m", "attendance_agent.doctor"], check=True)
     if sys.argv[1:] != ["--check"]:

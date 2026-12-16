@@ -4,6 +4,7 @@ __pycache__/
 venv/
 .pytest_cache/
 output/
+.local-demo-data/
 .streamlit/secrets.toml
 *.mp4
 *.avi

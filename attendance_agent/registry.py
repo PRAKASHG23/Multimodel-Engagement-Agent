@@ -98,6 +98,7 @@ class StudentRegistry(Access):
     """Session-scoped registry. Legacy biometrics are quarantined until re-enrollment."""
 
     def __init__(self, database_path: str | Path, cfg: Config | None = None):
+        self.demo_mode = os.environ.get("ATTENDANCE_DEMO_MODE") == "1"
         self.database_path = Path(database_path)
         self.database_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.database_path.is_symlink():

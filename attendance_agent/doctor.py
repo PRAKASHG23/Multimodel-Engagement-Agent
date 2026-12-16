@@ -26,7 +26,9 @@ def main():
     try:
         import sounddevice
         print("PortAudio:", sounddevice.get_portaudio_version()[1])
-    except (ImportError, OSError, RuntimeError):
+    except Exception:
+        # A headless host can raise sounddevice.PortAudioError during import,
+        # before the optional module (and its exception class) is available.
         print("Microphone unavailable; visual-only operation supported.")
     try:
         from imageio_ffmpeg import get_ffmpeg_exe
