@@ -1,10 +1,10 @@
-# Phase 11 — Branch published; CI corrections pending approval
+# Phase 11 — Branch published and CI validated
 
 ## Local dashboard access restoration — 2026-12-16
 
 The dashboard’s original feature-card landing page is again directly accessible in the default local demonstration workflow. `python launch.py` defaults to `ATTENDANCE_MODE=demo`, binds Streamlit to `127.0.0.1`, and stores only disposable demonstration records in the ignored `.local-demo-data/` directory. This does not read, migrate, or modify the existing `output/` protected records. The demo runtime uses a local instructor-scoped authorization context without creating an instructor account; the browser shows a trusted-local/demo-only notice and has no sign-in or sign-out controls. Demo mode is not suitable for network exposure or real student records.
 
-Protected operation remains available with `ATTENDANCE_MODE=protected`; its instructor initialization/sign-in, student portal, sign-out, access checks, privacy/consent records, verification requirements, and protected data root remain intact. Direct `streamlit run` without the launcher remains protected by default. No reset, commit, push, CI workflow change, or student database modification was performed.
+Protected operation remains available with `ATTENDANCE_MODE=protected`; its instructor initialization/sign-in, student portal, sign-out, access checks, privacy/consent records, verification requirements, and protected data root remain intact. Direct `streamlit run` without the launcher remains protected by default. The CI fixes below did not alter classroom scoring or attendance decision logic.
 
 Subsequent key-error resolution: `cipher()` now creates/reuses `.local-demo-data/.demo-template-key` with owner-only POSIX permissions when the demo launcher has not been supplied an explicit key. This permits consented face-template enrollment in the disposable demo while templates remain Fernet-encrypted. It does not provision a key in protected mode; protected biometric enrollment/backups still require the stable operator-managed `ATTENDANCE_TEMPLATE_KEY`. Manual attendance and multimodal analysis/report generation do not require this key.
 
@@ -17,29 +17,31 @@ source .venv-local/bin/activate
 python launch.py
 ```
 
-**Do not merge.** The push to implementation/unified-classroom reported up to date. The remote branch and local HEAD both resolve to [4922ede87ef15b6bd8193520d40a451c2679b8be](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/commit/4922ede87ef15b6bd8193520d40a451c2679b8be), based on c055e5e2226d85c564bcbfc580dcbe3be8b0a17e. All 46 reviewed paths were committed (21 added, 25 modified). No force push, main update, PR or merge. The release scan found no actual secrets or private records; historical archives, generated sessions and the untracked output checker remain local.
+**Do not merge.** Branch `implementation/unified-classroom` was pushed without force. Remote HEAD was verified as [75f25fddc4662d6906242208a6ec7d83b0a74e60](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/commit/75f25fddc4662d6906242208a6ec7d83b0a74e60). No change was pushed to `main`; no merge was performed.
 
-## Published revision — failed
+## CI failures investigated and corrected
 
-[Push run 49835724863](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863) completed with three failures. Each checkout log contains the full SHA above. An up-to-date push did not create a second run. No CI coverage or feature verification was reached.
+[Initial push run 49835724863](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863) failed before useful validation: the optional PortAudio check treated the missing PulseAudio server as fatal on both Linux runners, and the Windows offline test blocked asyncio's internal loopback socket pair. The diagnostics now handle headless audio as optional; Linux CI starts a PulseAudio backend; and the test guard exempts only CPython's internal socket-pair connection.
 
-| Job | Result | Evidence |
-|---|---|---|
-| [Ubuntu 26.04 Python 3.11.18](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863/job/153555497023) | Failed before tests | PortAudio -9999 at sounddevice import: PulseAudio server unavailable |
-| [Ubuntu 26.04 Python 3.12.16](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863/job/153555496758) | Failed before tests | Same diagnostic failure |
-| [Windows Server 2025 Python 3.12.10](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/49835724863/job/153555495998) | 67 passed, 1 failed | Launcher diagnostics and FFmpeg passed. The offline guard blocked the loopback socket pair required by asyncio before AppTest could start. |
+The next run, [50229617883](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50229617883), isolated two test portability issues: a default 3-second Streamlit AppTest timeout on Linux Python 3.12 and a POSIX `0600` mode-bit assertion in the Windows smoke subset. AppTest waits were raised to 15 seconds and the POSIX assertion is now limited to POSIX hosts; Windows ACL review remains separate.
 
-## Proposed correction — local only
+## Final Phase 11 CI evidence
 
-Start a user PulseAudio daemon in Linux CI; keep optional microphone initialization failure nonfatal in diagnostics. In the offline test permit only CPython's internal loopback socket-pair setup. Regression tests check headless import failure, socket-pair communication and denial of direct loopback, external connections and DNS. No scoring, attendance decisions or dashboard design changed.
+[Passing push run 50231559560](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50231559560) validated commit `75f25fddc4662d6906242208a6ec7d83b0a74e60`. All three requested jobs passed:
 
-On macOS with temporary data, targeted checks passed and the complete coverage run passed **121 tests in 31.34 s**, 2,448/2,666 statements (92% rounded). Feature checks 10/10; workflow YAML parsed. These are not hosted results. The linked Phase 10 logs below predate the corrections. A separately approved follow-up commit and push are required to verify the fixes on Actions.
+| Job | Actual result |
+|---|---|
+| [Ubuntu 26.04, Python 3.11.18](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50231559560/job/154922554869) | Passed: **123 tests** in 60.55 s; coverage **92%** (2,695 statements, 219 missed); feature checks **10/10** |
+| [Ubuntu 26.04, Python 3.12.16](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50231559560/job/154922555024) | Passed: **123 tests** in 73.93 s; coverage **92%** (2,695 statements, 219 missed); feature checks **10/10** |
+| [Windows Server 2025, Python 3.12.10](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50231559560/job/154922555160) | Passed: **71 smoke tests** in 39.21 s; launcher check, FFmpeg and feature checks **10/10** passed |
+
+Both Linux jobs also passed dependency checks, diagnostics and compilation. Windows ran the selected portability smoke suite, not the full Linux suite; it does not validate Windows ACL policy or interactive VS Code launch. The failures from the earlier runs are resolved in the passing run; no CI failure remains for the requested targets.
 
 ## Compliance and decision
 
-[Matrix](milestone_compliance.csv) · [Change log](implementation_change_log.csv). All 199 IDs preserved. Linux 6.3.191 and Windows 6.3.196 changed from BLOCKED to FAIL because both now have actual failed executions. Portable launch 1.2.013 remains PARTIAL: Windows diagnostics ran, but interactive editor launch remains unverified. 178 PASS, 6 PARTIAL, 2 FAIL, 3 MISSING, 6 BLOCKED, 4 not applicable. Completion remains **178/195 = 91.3%**. Zero open P0 checks; no missing core feature identified. Two platform failures block PR readiness.
+[Matrix](milestone_compliance.csv) · [Change log](implementation_change_log.csv). All 199 IDs preserved. Linux CI 6.3.191, automated suite 6.3.194 and Windows smoke 6.3.196 are PASS based on the passing hosted run. Portable launch 1.2.013 remains PARTIAL: Windows launcher checks passed, but interactive VS Code launch is unverified. Current matrix: **180 PASS, 6 PARTIAL, 0 FAIL, 3 MISSING, 6 BLOCKED, 4 NOT APPLICABLE**; completion **180/195 = 92.3%**. No open P0 check; no missing core feature identified.
 
-Physical checks 2.1.028, 2.2.041, 2.2.046, 3.1.073 and 6.1.139 remain blocked. Identity continuity 2.1.024, incorrect matches 2.2.045 and device synchronization 3.1.068 remain partial. No devices opened. Optional cloud runtime remains blocked; independent study, remote streaming and hosted persistence remain missing. Local synthetic demonstration only; no classroom pilot or production clearance.
+**Physical blockers preserved:** 2.1.028 (human pose validation), 2.2.041 (physical camera registration), 2.2.046 (consented recognition), 3.1.073 (real audio-device signal/lifecycle) and 6.1.139 (physical live-session lifecycle) remain BLOCKED. Identity continuity 2.1.024, incorrect matches 2.2.045 and device synchronization 3.1.068 remain PARTIAL. No physical device was opened. Optional cloud runtime remains blocked; independent study, remote streaming and hosted persistence remain missing. Local synthetic demonstration only; no classroom pilot or production clearance.
 
 ---
 
