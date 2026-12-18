@@ -17,7 +17,7 @@ source .venv-local/bin/activate
 python launch.py
 ```
 
-**Do not merge.** Branch `implementation/unified-classroom` was pushed without force. Remote HEAD was verified as [75f25fddc4662d6906242208a6ec7d83b0a74e60](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/commit/75f25fddc4662d6906242208a6ec7d83b0a74e60). No change was pushed to `main`; no merge was performed.
+**Do not merge.** Branch `implementation/unified-classroom` was pushed without force. The latest remote HEAD was verified as [4a0955dafdbff1d51c5780b1fed009bc73643195](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/commit/4a0955dafdbff1d51c5780b1fed009bc73643195); no change was pushed to `main` and no merge was performed.
 
 ## CI failures investigated and corrected
 
@@ -36,6 +36,8 @@ The next run, [50229617883](https://github.com/PRAKASHG23/Multimodel-Engagement-
 | [Windows Server 2025, Python 3.12.10](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50231559560/job/154922555160) | Passed: **71 smoke tests** in 39.21 s; launcher check, FFmpeg and feature checks **10/10** passed |
 
 Both Linux jobs also passed dependency checks, diagnostics and compilation. Windows ran the selected portability smoke suite, not the full Linux suite; it does not validate Windows ACL policy or interactive VS Code launch. The failures from the earlier runs are resolved in the passing run; no CI failure remains for the requested targets.
+
+The final report/matrix-only commit above was also validated by [push run 50232224453](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50232224453) on the latest remote SHA; Linux 3.11, Linux 3.12 and Windows smoke all passed again.
 
 ## Compliance and decision
 
