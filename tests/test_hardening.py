@@ -303,3 +303,23 @@ def test_doctor_optional_dependencies(monkeypatch, capsys):
     doctor.main()
     output = capsys.readouterr().out
     assert "visual-only" in output and "separate WAV" in output
+
+
+def test_doctor_headless_audio_import(monkeypatch, capsys):
+    import builtins
+    from attendance_agent import doctor
+
+    class PortAudioError(Exception):
+        pass
+
+    original = builtins.__import__
+
+    def headless(name, *args, **kwargs):
+        if name == "sounddevice":
+            raise PortAudioError("PulseAudio unavailable")
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", headless)
+    doctor.main()
+    output = capsys.readouterr().out
+    assert "visual-only" in output and "FFmpeg:" in output

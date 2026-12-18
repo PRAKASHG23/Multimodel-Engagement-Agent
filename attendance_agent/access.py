@@ -3,13 +3,35 @@ import hashlib
 import os
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from cryptography.fernet import Fernet
 
 
 def cipher():
+    key = os.environ.get("ATTENDANCE_TEMPLATE_KEY")
+    if key is None and os.environ.get("ATTENDANCE_DEMO_MODE") == "1":
+        data_dir = Path(os.environ.get("ATTENDANCE_DATA_DIR", ".local-demo-data"))
+        data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        key_path = data_dir / ".demo-template-key"
+        if key_path.is_symlink():
+            raise ValueError("Demo template key must not be a symbolic link.")
+        try:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(key_path, flags, 0o600)
+        except FileExistsError:
+            key = key_path.read_text(encoding="ascii").strip()
+        else:
+            with os.fdopen(fd, "w", encoding="ascii") as handle:
+                key = Fernet.generate_key().decode("ascii")
+                handle.write(key)
+                handle.write("\n")
+            os.chmod(key_path, 0o600)
     try:
-        return Fernet(os.environ["ATTENDANCE_TEMPLATE_KEY"].encode())
+        if key is None:
+            raise KeyError("ATTENDANCE_TEMPLATE_KEY")
+        return Fernet(key.encode())
     except (KeyError, ValueError) as exc:
         raise ValueError("Set a valid ATTENDANCE_TEMPLATE_KEY or use manual attendance.") from exc
 
@@ -23,6 +45,10 @@ class Access:
 
     @property
     def identity(self):
+        # Demo access is deliberately an instructor-scoped local role. It is
+        # enabled only by the loopback launcher and uses a separate data root.
+        if getattr(self, "demo_mode", False):
+            return ("instructor", None)
         if self._identity and time.monotonic() < self._identity[2]:
             role, uid = self._identity[:2]
             if role == "student":
@@ -37,6 +63,8 @@ class Access:
         self._identity = None
 
     def require(self, student_id=None):
+        if getattr(self, "demo_mode", False):
+            return ("instructor", None)
         actor = self.identity
         if not actor or (actor[0] != "instructor" and actor != ("student", student_id)):
             raise PermissionError("Sign in with an authorized account.")

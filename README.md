@@ -16,7 +16,7 @@ Instructors need to correct attendance without turning room-level activity measu
 
 ## Verification status
 
-The [local verification report](verification_output/FINAL_VERIFICATION_REPORT.md) records 119 automated tests passed, 10/10 feature checks and 92% statement coverage on macOS with Python 3.12. A separate process-level network denial run passed 101 tests. These are local results, not GitHub Actions results. The broader audit verified 178 of 195 applicable checks (91.3%).
+The [local verification report](verification_output/FINAL_VERIFICATION_REPORT.md) records the latest local regression results. The current access-mode change passed 121 tests with 1 skipped on the configured Python 3.12 environment; historic coverage and cross-platform CI figures are separately identified in the report. A separate process-level network denial run passed 101 tests. These are local results, not GitHub Actions results. The broader audit verified 178 of 195 applicable checks (91.3%).
 
 The dashboard tests used mock devices. Real camera registration, microphone input, recognition accuracy, classroom timing and drift still need supervised validation. Linux and Windows jobs are configured but require results for the published revision. Use synthetic demonstrations only until the classroom checks and institutional privacy review are complete.
 
@@ -34,18 +34,21 @@ source .venv-local/bin/activate
 python -m pip install -r requirements.txt coverage
 python -m pip check
 python launch.py --check
-python -m attendance_agent --demo
+python launch.py
 ```
+
+`python launch.py` starts the original dashboard directly in **trusted-local demonstration mode** on `127.0.0.1`. It does not require instructor setup or student sign-in. Demo records are stored in the isolated, ignored `.local-demo-data/` directory; this mode must use only synthetic/disposable records and must never be exposed on a network or used to access real student records. Remove that directory when finished if its demo data is no longer needed. Existing `output/` data is not read or modified in this mode. To run the credential-protected backend instead, set `ATTENDANCE_MODE=protected` before `python launch.py` and use a separately provisioned protected `ATTENDANCE_DATA_DIR`.
 
 Windows PowerShell: use `py -3.12 -m venv .venv-local`, then `.\.venv-local\Scripts\Activate.ps1` and the same python commands. Linux: install ffmpeg, libsndfile1 and libportaudio2 with your package manager. On macOS use Homebrew ffmpeg, libsndfile and portaudio if needed. On Windows use an FFmpeg executable on PATH. The analyzer falls back to imageio-ffmpeg's bundled executable. The muxed-video pytest fixture specifically checks PATH; make FFmpeg available there to run it. SoundDevice needs PortAudio and OS permission; microphone is optional. Python packages require network access for initial installation, not classroom inference.
 
 ### Private local setup
 
-Choose a private directory on an encrypted disk (FileVault, BitLocker or LUKS). Set ATTENDANCE_DATA_DIR in the host environment; default is ./output. Ensure only the host account can read it. Use a fresh directory for evaluation. Do not point a trial at a production database.
+For protected real-record use, choose a private directory on an encrypted disk (FileVault, BitLocker or LUKS). Set ATTENDANCE_DATA_DIR in the host environment; default is ./output. Ensure only the host account can read it. Use a fresh directory for evaluation. Do not point a trial at a production database. The default launcher mode is demo; select protected mode explicitly with `ATTENDANCE_MODE=protected`.
 
-For biometric enrollment or encrypted backups generate **one** Fernet key in a private terminal; store it in an OS secret manager. Inject its value as ATTENDANCE_TEMPLATE_KEY whenever starting this installation. Do not regenerate per launch, paste it into chat, commit it or store it with the database. For a disposable POSIX test session only:
+For protected-mode biometric enrollment or encrypted backups, generate **one** Fernet key in a private terminal; store it in an OS secret manager. Inject its value as ATTENDANCE_TEMPLATE_KEY whenever starting this installation. Do not regenerate per launch, paste it into chat, commit it or store it with the database. Local demonstration mode creates and reuses a separate, permission-restricted key in `.local-demo-data/`; this key and any demo face templates are disposable and must not be used for real records. For a disposable protected-mode POSIX test session only:
 
 ```sh
+export ATTENDANCE_MODE=protected
 export ATTENDANCE_DATA_DIR="$(mktemp -d)"
 export ATTENDANCE_TEMPLATE_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 python -m attendance_agent.admin init
@@ -56,12 +59,12 @@ For persistent use supply the same protected directory and secret each time inst
 
 ## Instructor and student workflow
 
-1. **Student registry:** check identity and permission. Choose Manual only, camera photo or upload. Face enrollment requires explicit permission and exactly one detectable face. Under account administration, provision a student login only after independently verifying ownership; have the learner enter their private password on the trusted device. Accounts require at least 12 characters. Reopen the page after enrollment to refresh the directory.
+1. **Student registry:** check identity and permission. Choose Manual only, camera photo or upload. Face enrollment requires explicit permission and exactly one detectable face. Protected mode supports provisioning student credentials only after independently verifying ownership; accounts require at least 12 characters. Demo mode uses disposable local records and has no student login flow. Reopen the page after enrollment to refresh the directory.
 2. **Manual alternative:** Attendance → Manual attendance → Create manual register. All rows start unverified. Select the history entry, student, decision and reason. Save each reviewed decision. This does not invent observed seconds. Use the same controls to correct a live record; the audit retains the previous decision, verification state, reason, instructor and time. Named exports follow the history selection, status filter and search. Anonymous visibility is separate.
 3. **Live camera sessions:** obtain permission from everyone in view for capture and face matching. If any person declines, use manual attendance without camera. Choose duration and threshold, confirm permission and optionally authorize the microphone. Start camera attendance opens one host camera. Confirm or correct each candidate before time accrues. Stop Attendance or wait for expiry. Keep the tab active; a missing UI heartbeat for over 30 seconds requests shutdown on the next sampled frame. A driver blocked in native read may need OS intervention.
 4. **Review:** completed reports are selected automatically on rerun. Check verified totals and unverified rows before any decision. Anonymous track P1 is not student 1. The aggregate JSON, activity timeline, room audio, visible counts, components, suggestions and anonymous summaries come from the selected report. The default demo is synthetic. Older timestamp folders without provenance are labeled unknown.
 5. **Analyze recording:** upload an authorized video and optional aligned audio. Inputs are staged temporarily, then removed on normal exit or handled error. Use trusted local files only. Recording analysis does not recognize registered students. Chat remains a local keyword preview with session history, files, image and voice previews; no LLM, transcription or attachment analysis.
-6. **Students:** sign in with enrollment number and password to see only your own recent attendance and optional attendance summary. Withdraw face consent to erase photo and template. Ask the instructor for corrections. No named activity profile is created.
+6. **Protected student portal:** learners can sign in with enrollment number and password to see only their own recent attendance and optional attendance summary. This portal is unavailable in demo mode. Withdraw face consent to erase photo and template. Ask the instructor for corrections. No named activity profile is created.
 
 ## Architecture and outputs
 

@@ -172,10 +172,39 @@ def test_overlap_suppression_and_profile():
 def test_missing_configuration_key_and_cipher(monkeypatch):
     from attendance_agent.access import cipher
     monkeypatch.delenv("ATTENDANCE_TEMPLATE_KEY")
+    monkeypatch.delenv("ATTENDANCE_DEMO_MODE", raising=False)
     with pytest.raises(ValueError):
         cipher()
     with pytest.raises(ValueError):
         Config(weights_visual_only={"presence": 1})
+
+
+def test_demo_cipher_creates_and_reuses_private_local_key(tmp_path, monkeypatch):
+    import os
+    from attendance_agent.access import cipher
+    from attendance_agent import registry as registry_module
+
+    monkeypatch.delenv("ATTENDANCE_TEMPLATE_KEY", raising=False)
+    monkeypatch.setenv("ATTENDANCE_DEMO_MODE", "1")
+    monkeypatch.setenv("ATTENDANCE_DATA_DIR", str(tmp_path / "disposable-demo"))
+    monkeypatch.setattr(
+        registry_module, "_prepare_face", lambda photo, cfg: np.full((160, 160), 127, np.uint8)
+    )
+    first = cipher()
+    encrypted = first.encrypt(b"demo-only-template")
+    second = cipher()
+
+    assert second.decrypt(encrypted) == b"demo-only-template"
+    key_path = tmp_path / "disposable-demo" / ".demo-template-key"
+    assert key_path.is_file()
+    if os.name == "posix":
+        assert key_path.stat().st_mode & 0o777 == 0o600
+
+    registry = StudentRegistry(key_path.parent / "student_registry.sqlite3")
+    registry.register_student("Disposable", "Demo", "DEMO-1", b"photo", consent=True)
+    with registry._connection() as db:
+        template = db.execute("SELECT face_template FROM students").fetchone()[0]
+    assert second.decrypt(template)
 
 
 def test_recorded_separate_audio_and_advice(tmp_path):
