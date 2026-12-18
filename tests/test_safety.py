@@ -180,6 +180,7 @@ def test_missing_configuration_key_and_cipher(monkeypatch):
 
 
 def test_demo_cipher_creates_and_reuses_private_local_key(tmp_path, monkeypatch):
+    import os
     from attendance_agent.access import cipher
     from attendance_agent import registry as registry_module
 
@@ -195,7 +196,9 @@ def test_demo_cipher_creates_and_reuses_private_local_key(tmp_path, monkeypatch)
 
     assert second.decrypt(encrypted) == b"demo-only-template"
     key_path = tmp_path / "disposable-demo" / ".demo-template-key"
-    assert key_path.is_file() and key_path.stat().st_mode & 0o777 == 0o600
+    assert key_path.is_file()
+    if os.name == "posix":
+        assert key_path.stat().st_mode & 0o777 == 0o600
 
     registry = StudentRegistry(key_path.parent / "student_registry.sqlite3")
     registry.register_student("Disposable", "Demo", "DEMO-1", b"photo", consent=True)

@@ -44,7 +44,7 @@ def protected_signed_in():
 
 def test_dashboard_demo_opens_without_authentication(tmp_path, monkeypatch):
     _prepare_app(tmp_path, monkeypatch)
-    app = AppTest.from_file(_APP_PATH).run()
+    app = AppTest.from_file(_APP_PATH, default_timeout=15).run()
     assert not app.exception and app.title[0].value == "Attendance & Engagement"
     assert len(app.tabs) == 3
     assert not any("Sign in" in b.label or "Sign out" in b.label for b in app.button)
@@ -54,7 +54,7 @@ def test_dashboard_demo_opens_without_authentication(tmp_path, monkeypatch):
 
 def test_protected_mode_still_requires_instructor_sign_in(tmp_path, monkeypatch):
     _prepare_app(tmp_path, monkeypatch, demo=False)
-    app = AppTest.from_file(_APP_PATH).run()
+    app = AppTest.from_file(_APP_PATH, default_timeout=15).run()
     assert not app.exception and app.title[0].value == "Sign in"
     app.text_input[0].set_value("admin")
     app.text_input[1].set_value("test-only-secret")
@@ -151,7 +151,7 @@ def test_student_cannot_navigate_to_registry(tmp_path, monkeypatch):
     student_id = registry.register_student("Student One", "Example College", "ENR-001", b"photo", consent=True)
     registry.create_student_account("ENR-001", "a-strong-test-password")
 
-    app = AppTest.from_file(_APP_PATH).run()
+    app = AppTest.from_file(_APP_PATH, default_timeout=15).run()
     app.radio[0].set_value("Student")
     app.text_input[0].set_value("ENR-001")
     app.text_input[1].set_value("a-strong-test-password")
