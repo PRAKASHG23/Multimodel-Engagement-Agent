@@ -17,7 +17,7 @@ source .venv-local/bin/activate
 python launch.py
 ```
 
-**Do not merge.** Branch `implementation/unified-classroom` was pushed without force. The latest remote HEAD was verified as [4a0955dafdbff1d51c5780b1fed009bc73643195](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/commit/4a0955dafdbff1d51c5780b1fed009bc73643195); no change was pushed to `main` and no merge was performed.
+**Do not merge.** Branch `implementation/unified-classroom` was pushed without force. The branch SHA [a2d8824bf437f56a750d450636b5e91a281b52db](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/commit/a2d8824bf437f56a750d450636b5e91a281b52db) was verified by `git ls-remote` and passed all three jobs in run 50232587769. No change was pushed to `main`; no merge was performed.
 
 ## CI failures investigated and corrected
 
@@ -37,7 +37,7 @@ The next run, [50229617883](https://github.com/PRAKASHG23/Multimodel-Engagement-
 
 Both Linux jobs also passed dependency checks, diagnostics and compilation. Windows ran the selected portability smoke suite, not the full Linux suite; it does not validate Windows ACL policy or interactive VS Code launch. The failures from the earlier runs are resolved in the passing run; no CI failure remains for the requested targets.
 
-The final report/matrix-only commit above was also validated by [push run 50232224453](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50232224453) on the latest remote SHA; Linux 3.11, Linux 3.12 and Windows smoke all passed again.
+The preceding report/matrix-only commit was also validated by [push run 50232224453](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50232224453); Linux 3.11, Linux 3.12 and Windows smoke all passed again. The verified branch SHA above was validated once more by [push run 50232587769](https://github.com/PRAKASHG23/Multimodel-Engagement-Agent/actions/runs/50232587769), with all three jobs successful.
 
 ## Compliance and decision
 
